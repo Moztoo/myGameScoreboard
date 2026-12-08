@@ -16,7 +16,7 @@
     }
   </script>
   <!-- Local Critical CSS First -->
-  <link rel="stylesheet" href="static/css/styles.css?v=1.2.0">
+  <link rel="stylesheet" href="static/css/styles.css?v=1.3.0">
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Tailwind CSS CDN -->
@@ -62,7 +62,7 @@
           </button>
           <button type="button" onclick="openChangelogModal()" class="om-pill" title="Ver Registro de Cambios (Changelog)">
             <span>📋</span>
-            <span class="text-indigo-300 font-bold">v1.2.0</span>
+            <span class="text-indigo-300 font-bold">v1.3.0</span>
           </button>
 
           <nav class="hidden md:flex items-center gap-1 ml-1">
@@ -83,6 +83,9 @@
             </button>
             <button id="nav-backup" onclick="switchTab('backup')" class="nav-tab om-pill">
               <span class="om-key-idx">6</span><span>BACKUP</span>
+            </button>
+            <button id="nav-rating-info" onclick="switchTab('rating-info')" class="nav-tab om-pill">
+              <span class="om-key-idx">7</span><span>+INFO</span>
             </button>
           </nav>
         </div>
@@ -132,6 +135,9 @@
         </button>
         <button onclick="switchTab('backup')" data-mobile-tab="backup" class="mobile-nav-tab om-pill">
           <span class="om-key-idx">6</span><span>BACKUP</span>
+        </button>
+        <button onclick="switchTab('rating-info')" data-mobile-tab="rating-info" class="mobile-nav-tab om-pill">
+          <span class="om-key-idx">7</span><span>+INFO</span>
         </button>
       </nav>
     </div>
@@ -248,12 +254,13 @@
             <div class="flex items-center gap-2">
               <span>📈</span>
               <div>
-                <h2 class="text-xs sm:text-sm font-bold text-white om-mono">EVOLUCIÓN DE PUNTUACIONES VS TIEMPO</h2>
-                <p class="text-[11px] text-slate-400">Progresión acumulada y por partida entre sesiones</p>
+                <h2 class="text-xs sm:text-sm font-bold text-white om-mono" id="dash-chart-title">EVOLUCIÓN DEL RATING A TRAVÉS DEL TIEMPO</h2>
+                <p class="text-[11px] text-slate-400" id="dash-chart-subtitle">Progresión del Leaderboard Rating (0–100) tras cada partida</p>
               </div>
             </div>
             <div class="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 text-xs om-mono">
-              <button type="button" id="chart-mode-cumulative" onclick="switchChartMode('cumulative')" class="px-2.5 py-1 rounded-md font-semibold text-indigo-400 bg-slate-800 transition">Acumulado</button>
+              <button type="button" id="chart-mode-rating" onclick="switchChartMode('rating')" class="px-2.5 py-1 rounded-md font-semibold text-indigo-400 bg-slate-800 transition">Rating</button>
+              <button type="button" id="chart-mode-cumulative" onclick="switchChartMode('cumulative')" class="px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white transition">Acumulado</button>
               <button type="button" id="chart-mode-match" onclick="switchChartMode('match')" class="px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white transition">Por Partida</button>
             </div>
           </div>
@@ -313,28 +320,37 @@
         </div>
       </div>
 
-      <!-- TILE 04: Leaderboard Table -->
+      <!-- TILE 04: Leaderboard Rating Table (Estado Actual) -->
       <div class="om-tile" data-om-tile="4">
         <div class="om-tile-titlebar">
           <div class="om-win-path">
             <span class="om-win-idx">04</span>
-            <span>scoreboard://ranking/global-leaderboard</span>
+            <span>scoreboard://ranking/leaderboard-rating</span>
           </div>
-          <span class="om-win-tag" id="dash-practice-indicator">COMPETITIVE • TABLE</span>
+          <div class="flex items-center gap-2">
+            <span class="om-win-tag" id="dash-practice-indicator">COMPETITIVE • RATING</span>
+            <button type="button" onclick="switchTab('rating-info')" class="px-2 py-0.5 rounded-md bg-indigo-500/15 hover:bg-indigo-500/30 border border-indigo-500/40 text-[10px] font-bold text-indigo-300 om-mono transition" title="Ver explicación del Leaderboard Rating">
+              +Info Rating
+            </button>
+          </div>
+        </div>
+        <div class="px-3.5 py-2 border-b border-slate-800/70 bg-slate-950/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span><strong class="text-slate-200">Estado Actual</strong> · Haz click en cualquier piloto para ver sus estadísticas y desglose del Rating.</span>
+          <span class="om-mono text-[10px] text-slate-500">✓ Clasificado (≥3 copas y ≥30 carr.) · ⏳ En calificación</span>
         </div>
         <div class="overflow-x-auto w-full">
-          <table class="w-full text-left text-xs sm:text-sm text-slate-300 min-w-[580px]">
+          <table class="w-full text-left text-xs sm:text-sm text-slate-300 min-w-[720px]">
             <thead class="bg-slate-950/80 text-[10px] sm:text-xs uppercase tracking-wider text-slate-400 border-b border-slate-800 om-mono">
               <tr>
                 <th class="py-2.5 px-3 w-10 text-center">#</th>
-                <th class="py-2.5 px-3">Jugador</th>
-                <th class="py-2.5 px-3 text-center">Partidas</th>
-                <th class="py-2.5 px-3 text-center">Carreras 🏁</th>
-                <th class="py-2.5 px-3 text-center">Victorias 🥇</th>
-                <th class="py-2.5 px-3 text-center">Win %</th>
-                <th class="py-2.5 px-3 text-center">Podios 🏆</th>
-                <th class="py-2.5 px-3 text-right">Puntos Totales</th>
-                <th class="py-2.5 px-3 text-right">Prom.</th>
+                <th class="py-2.5 px-2 w-12 text-center" title="Estado de calificación">Est.</th>
+                <th class="py-2.5 px-3">Piloto</th>
+                <th class="py-2.5 px-3 text-right text-indigo-300">Rating</th>
+                <th class="py-2.5 px-3 text-right">Skill Elo</th>
+                <th class="py-2.5 px-3 text-right">Pts/Carrera</th>
+                <th class="py-2.5 px-3 text-right">Dominio H2H</th>
+                <th class="py-2.5 px-3 text-right">Win % (Pond.)</th>
+                <th class="py-2.5 px-3 text-right">Carreras</th>
               </tr>
             </thead>
             <tbody id="leaderboard-body" class="divide-y divide-slate-800/60 font-medium">
@@ -806,6 +822,198 @@
               Restaurar Respaldo Ahora
             </button>
           </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB: +INFO (EXPLICACIÓN DEL LEADERBOARD RATING)                       -->
+    <!-- ===================================================================== -->
+    <section id="tab-rating-info" class="hidden space-y-3.5">
+      <!-- TILE 01: Qué es el Leaderboard Rating -->
+      <div class="om-tile">
+        <div class="om-tile-titlebar">
+          <div class="om-win-path">
+            <span class="om-win-idx">01</span>
+            <span>scoreboard://docs/leaderboard-rating</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="om-win-tag">ESCALA • 0–100 PTS</span>
+            <button type="button" onclick="switchTab('dashboard')" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-slate-200 om-mono transition">
+              ← Volver al Dashboard
+            </button>
+          </div>
+        </div>
+        <div class="p-4 sm:p-5 space-y-3">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-xl flex-shrink-0">🏅</div>
+            <div class="space-y-1">
+              <h1 class="text-base sm:text-lg font-black text-white om-mono">¿CÓMO FUNCIONA EL LEADERBOARD RATING?</h1>
+              <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                El <strong class="text-indigo-300">Leaderboard Rating</strong> es un puntaje normalizado de <strong class="text-white">0 a 100</strong> diseñado para medir el nivel real de cada piloto, sin importar a cuántas sesiones haya asistido, cuántos jugadores estuvieron en cada sala o cuántas carreras duró cada copa.
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400 om-mono">SIN SESGO DE ASISTENCIA</div>
+              <p class="text-xs text-slate-400 mt-1">No gana quien más puntos acumula por ir a más noches, sino quien mejor rinde en cada carrera que disputa.</p>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400 om-mono">COPAS CORTAS VS LARGAS</div>
+              <p class="text-xs text-slate-400 mt-1">Ganar una copa rápida de 4 carreras aporta menos peso que ganar un torneo de 24 o 48 carreras.</p>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400 om-mono">SALAS CAMBIANTES</div>
+              <p class="text-xs text-slate-400 mt-1">El sistema reconoce la dificultad de los rivales presentes en cada partida: vencer a un piloto top vale más.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TILE 02: Los 3 Pilares del Rating -->
+      <div class="om-tile">
+        <div class="om-tile-titlebar">
+          <div class="om-win-path">
+            <span class="om-win-idx">02</span>
+            <span>scoreboard://docs/rating-pillars</span>
+          </div>
+          <span class="om-win-tag">55% • 35% • 10%</span>
+        </div>
+        <div class="p-4 sm:p-5 space-y-4">
+          <div class="bg-slate-950/80 border border-indigo-500/30 rounded-xl p-3.5 text-center om-mono">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Fórmula del Leaderboard Rating</div>
+            <div class="text-xs sm:text-sm font-bold text-white">
+              <span class="text-indigo-300">Rating</span> =
+              <span class="text-sky-400">55% Velocidad en Pista</span> +
+              <span class="text-purple-400">35% Skill vs Rivales</span> +
+              <span class="text-emerald-400">10% Victorias Ponderadas</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            <!-- Pilar 1 -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black text-sky-400 om-mono">1. VELOCIDAD EN PISTA</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-black bg-sky-500/15 text-sky-300 border border-sky-500/30 om-mono">55 pts máx.</span>
+              </div>
+              <p class="text-xs text-slate-300 leading-relaxed">
+                Mide qué tan rápido corres frente a los 12 corredores (humanos + CPU) mediante tus <strong>Puntos Por Carrera (PPR)</strong>:
+              </p>
+              <div class="bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-2 text-[11px] text-sky-200 om-mono">
+                PPR = Puntos Totales / Carreras Jugadas<br>
+                Aporte = 55 × (PPR / 15)
+              </div>
+              <p class="text-[11px] text-slate-400">
+                En Mario Kart 8 el máximo por carrera es <strong>15 pts</strong>. Promediar <strong>12.0 PPR</strong> (~2º lugar) otorga <strong>44.0 / 55 pts</strong>.
+              </p>
+            </div>
+
+            <!-- Pilar 2 -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black text-purple-400 om-mono">2. SKILL VS RIVALES</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-black bg-purple-500/15 text-purple-300 border border-purple-500/30 om-mono">35 pts máx.</span>
+              </div>
+              <p class="text-xs text-slate-300 leading-relaxed">
+                Evalúa todos los duelos directos entre los humanos presentes en cada copa para calcular un <strong>Skill Elo</strong> (centrado en <code>1500</code>) independiente del orden cronológico.
+              </p>
+              <div class="bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-2 text-[11px] text-purple-200 om-mono">
+                Prob = 1 / (1 + 10^((1500 − Elo) / 400))<br>
+                Aporte = 35 × Prob
+              </div>
+              <p class="text-[11px] text-slate-400">
+                Perder en una sala contra los dos mejores castiga mucho menos que perder contra media tabla; vencer a un líder impulsa tu Skill Elo.
+              </p>
+            </div>
+
+            <!-- Pilar 3 -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black text-emerald-400 om-mono">3. VICTORIAS PONDERADAS</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 om-mono">10 pts máx.</span>
+              </div>
+              <p class="text-xs text-slate-300 leading-relaxed">
+                Premia cerrar copas en <strong>1er lugar</strong>, pero cada copa pesa según su duración (<code>√carreras</code>) para que las copas cortas no valgan igual que los torneos largos.
+              </p>
+              <div class="bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-2 text-[11px] text-emerald-200 om-mono">
+                Win% Pond. = Σ√c (ganadas) / Σ√c (jugadas)<br>
+                Aporte = 10 × Win% Pond.
+              </div>
+              <p class="text-[11px] text-slate-400">
+                Los empates en 1º lugar se reparten equitativamente en lugar de desempatarse por orden de registro.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TILE 03: Peso de Copas y Umbral de Calificación -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+        <div class="lg:col-span-6 om-tile">
+          <div class="om-tile-titlebar">
+            <div class="om-win-path">
+              <span class="om-win-idx">03</span>
+              <span>scoreboard://docs/cup-weights</span>
+            </div>
+            <span class="om-win-tag">PESO • √CARRERAS</span>
+          </div>
+          <div class="p-4 space-y-3">
+            <p class="text-xs text-slate-300">
+              Para balancear torneos largos sin que una sola maratón borre toda la temporada, cada copa pesa proporcionalmente a la raíz cuadrada de sus carreras:
+            </p>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-slate-300 om-mono">
+                <thead class="bg-slate-950/80 text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th class="py-2 px-3 text-left">Duración de Copa</th>
+                    <th class="py-2 px-3 text-right">Peso Relativo</th>
+                    <th class="py-2 px-3 text-right">Comparación vs 4c</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/60">
+                  <tr><td class="py-2 px-3 text-white">4 carreras</td><td class="py-2 px-3 text-right text-slate-400">2.00</td><td class="py-2 px-3 text-right text-indigo-300">1.00× (base)</td></tr>
+                  <tr><td class="py-2 px-3 text-white">8 carreras</td><td class="py-2 px-3 text-right text-slate-400">2.83</td><td class="py-2 px-3 text-right text-indigo-300">1.41×</td></tr>
+                  <tr><td class="py-2 px-3 text-white">12 carreras</td><td class="py-2 px-3 text-right text-slate-400">3.46</td><td class="py-2 px-3 text-right text-indigo-300">1.73×</td></tr>
+                  <tr><td class="py-2 px-3 text-white">16 carreras</td><td class="py-2 px-3 text-right text-slate-400">4.00</td><td class="py-2 px-3 text-right text-indigo-300">2.00×</td></tr>
+                  <tr><td class="py-2 px-3 text-white">24 carreras</td><td class="py-2 px-3 text-right text-slate-400">4.90</td><td class="py-2 px-3 text-right text-indigo-300">2.45×</td></tr>
+                  <tr><td class="py-2 px-3 text-white">48 carreras</td><td class="py-2 px-3 text-right text-slate-400">6.93</td><td class="py-2 px-3 text-right text-emerald-400 font-bold">3.46×</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 om-tile">
+          <div class="om-tile-titlebar">
+            <div class="om-win-path">
+              <span class="om-win-idx">04</span>
+              <span>scoreboard://docs/qualification-rules</span>
+            </div>
+            <span class="om-win-tag">CALIFICACIÓN • REGLAS</span>
+          </div>
+          <div class="p-4 space-y-3">
+            <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 space-y-1">
+              <div class="text-xs font-bold text-emerald-300 om-mono">✓ PILOTO CLASIFICADO</div>
+              <p class="text-xs text-slate-300">
+                Requiere al menos <strong>3 copas jugadas</strong> y <strong>30 carreras acumuladas</strong>. Solo los pilotos clasificados compiten por el podio oficial del Leaderboard.
+              </p>
+            </div>
+            <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 space-y-1">
+              <div class="text-xs font-bold text-amber-300 om-mono">⏳ EN CALIFICACIÓN</div>
+              <p class="text-xs text-slate-300">
+                Los pilotos nuevos o invitados con menos de 3 copas o 30 carreras siguen mostrando su Rating provisional al final de la tabla para que vean su progreso sin distorsionar el ranking oficial.
+              </p>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-1">
+              <div class="text-xs font-bold text-slate-200 om-mono">💡 TIP INTERACTIVO</div>
+              <p class="text-xs text-slate-400">
+                En el Dashboard, haz click sobre cualquier piloto en la tabla o en el podio para inspeccionar su <strong>desglose exacto del Rating</strong>, su curva histórica y su historial cara a cara (H2H) contra cada rival.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1344,6 +1552,128 @@
   </div>
 
   <!-- ===================================================================== -->
+  <!-- MODAL: PERFIL DE PILOTO Y DESGLOSE DEL LEADERBOARD RATING             -->
+  <!-- ===================================================================== -->
+  <div id="modal-player-profile" style="display: none;" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto" onclick="if (event.target === this) closePlayerProfileModal()">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-3xl w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto my-auto">
+      <!-- Header -->
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3.5">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="pp-avatar-wrap" class="flex-shrink-0"></div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 id="pp-name" class="text-base sm:text-lg font-black text-white truncate">Piloto</h3>
+              <span id="pp-rank-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 om-mono">#1</span>
+              <span id="pp-qual-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold om-mono">✓ Clasificado</span>
+            </div>
+            <div class="text-xs text-slate-400 om-mono mt-0.5 flex flex-wrap items-center gap-2">
+              <span id="pp-nickname"></span>
+              <span id="pp-fav-char" class="text-slate-300"></span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 flex-shrink-0">
+          <div class="text-right">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 om-mono">RATING</div>
+            <div id="pp-rating-big" class="text-2xl sm:text-3xl font-black text-indigo-300 leading-none om-mono">0.0</div>
+          </div>
+          <button type="button" onclick="closePlayerProfileModal()" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition" title="Cerrar (Esc)">✕</button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase om-mono">PTS / CARRERA</div>
+          <div id="pp-kpi-ppr" class="text-base sm:text-lg font-black text-sky-400 om-mono mt-0.5">0.00</div>
+          <div id="pp-kpi-best-ppr" class="text-[10px] text-slate-500 om-mono">Mejor copa: -</div>
+        </div>
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase om-mono">SKILL ELO</div>
+          <div id="pp-kpi-elo" class="text-base sm:text-lg font-black text-purple-400 om-mono mt-0.5">1500</div>
+          <div id="pp-kpi-h2h" class="text-[10px] text-slate-500 om-mono">Dominio H2H: 0%</div>
+        </div>
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase om-mono">WIN % (POND.)</div>
+          <div id="pp-kpi-winpond" class="text-base sm:text-lg font-black text-emerald-400 om-mono mt-0.5">0%</div>
+          <div id="pp-kpi-wins" class="text-[10px] text-slate-500 om-mono">0 victorias</div>
+        </div>
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase om-mono">ACTIVIDAD</div>
+          <div id="pp-kpi-races" class="text-base sm:text-lg font-black text-amber-400 om-mono mt-0.5">0 carr.</div>
+          <div id="pp-kpi-matches" class="text-[10px] text-slate-500 om-mono">0 copas · 0 pts</div>
+        </div>
+      </div>
+
+      <!-- Rating Breakdown (3 Pillars) -->
+      <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-white uppercase tracking-wider om-mono">📊 Desglose del Leaderboard Rating</h4>
+          <button type="button" onclick="closePlayerProfileModal(); switchTab('rating-info');" class="text-[10px] text-indigo-400 hover:text-indigo-300 om-mono underline">¿Cómo se calcula?</button>
+        </div>
+
+        <div class="space-y-2.5">
+          <!-- Pillar 1: Speed -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="text-slate-300 font-semibold">🏎️ Velocidad en Pista <span class="text-slate-500 font-normal">(55% · PPR/15)</span></span>
+              <span class="om-mono font-bold text-sky-400"><span id="pp-bd-speed-pts">0.0</span> <span class="text-slate-500 font-normal">/ 55</span></span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="pp-bd-speed-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Pillar 2: Skill -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="text-slate-300 font-semibold">⚔️ Skill vs Rivales <span class="text-slate-500 font-normal">(35% · Skill Elo)</span></span>
+              <span class="om-mono font-bold text-purple-400"><span id="pp-bd-skill-pts">0.0</span> <span class="text-slate-500 font-normal">/ 35</span></span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="pp-bd-skill-bar" class="h-full bg-gradient-to-r from-purple-500 to-indigo-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Pillar 3: Weighted Wins -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="text-slate-300 font-semibold">🏆 Victorias Ponderadas <span class="text-slate-500 font-normal">(10% · √carreras)</span></span>
+              <span class="om-mono font-bold text-emerald-400"><span id="pp-bd-wins-pts">0.0</span> <span class="text-slate-500 font-normal">/ 10</span></span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="pp-bd-wins-bar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Personal Rating Timeline Chart -->
+      <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
+        <h4 class="text-xs font-bold text-white uppercase tracking-wider om-mono">📈 Evolución Personal del Rating</h4>
+        <div class="relative w-full h-44">
+          <canvas id="player-profile-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- H2H & Recent Cups Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <!-- H2H -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
+          <h4 class="text-xs font-bold text-white uppercase tracking-wider om-mono">🆚 Cara a Cara (H2H)</h4>
+          <div id="pp-h2h-list" class="space-y-1.5 max-h-52 overflow-y-auto text-xs"></div>
+        </div>
+
+        <!-- Recent Cups -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
+          <h4 class="text-xs font-bold text-white uppercase tracking-wider om-mono">🏁 Últimas Copas</h4>
+          <div id="pp-recent-list" class="space-y-1.5 max-h-52 overflow-y-auto text-xs"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
   <!-- SURFACE 4: OMARCHY SPOTLIGHT COMMAND PALETTE (⌘K / /)                 -->
   <!-- ===================================================================== -->
   <div id="modal-omarchy-spotlight" style="display: none;" class="fixed inset-0 z-[70] flex items-start justify-center pt-14 sm:pt-24 p-3 bg-slate-950/85 backdrop-blur-md">
@@ -1368,12 +1698,12 @@
   <!-- ===================================================================== -->
   <footer class="om-footer-bar">
     <div class="flex items-center gap-2 truncate">
-      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.2.0</span>
+      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.3.0</span>
       <span class="hidden sm:inline text-slate-500">•</span>
       <span id="om-footer-theme-badge" class="hidden sm:inline text-slate-400">Theme: Tokyo Night</span>
     </div>
     <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
-      <span><kbd class="om-kbd">1-6</kbd> Pestañas</span>
+      <span><kbd class="om-kbd">1-7</kbd> Pestañas</span>
       <span><kbd class="om-kbd">n</kbd> +Partida</span>
       <span><kbd class="om-kbd">t</kbd> Tema</span>
       <span><kbd class="om-kbd">/</kbd> o <kbd class="om-kbd">⌘K</kbd> Comandos</span>
@@ -1382,6 +1712,6 @@
   </footer>
 
   <!-- JavaScript Code: loaded with relative path supported by <base> -->
-  <script src="static/js/app.js?v=1.2.0"></script>
+  <script src="static/js/app.js?v=1.3.0"></script>
 </body>
 </html>

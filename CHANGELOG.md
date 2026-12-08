@@ -2,6 +2,16 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.3.0] - 2026-12-07
+### 🏅 Nuevo Leaderboard Rating, Perfil de Piloto y Página +Info
+- **Leaderboard Rating Normalizado (0–100):** Reemplaza el ranking por volumen acumulado con una métrica justa que combina **Velocidad en Pista (55% · PPR/15)**, **Skill vs Rivales (35% · Skill Elo)** y **Victorias Ponderadas por duración de copa (10% · √carreras)**, con regla de calificación (`≥3 copas` y `≥30 carreras`).
+- **Tabla de Estado Actual:** Nueva tabla con columnas `#`, `Estado` (`✓` / `⏳`), `Piloto`, `Rating`, `Skill Elo`, `Pts/Carrera`, `Dominio H2H`, `Win % (Pond.)` y `Carreras`, separando visualmente a los pilotos en calificación.
+- **Evolución del Rating a través del tiempo:** Nueva vista principal en la gráfica del dashboard (`Rating | Acumulado | Por Partida`) para seguir la trayectoria del Rating de cada jugador tras cada copa.
+- **Perfil Personal y Desglose del Rating:** Haz click en cualquier piloto del leaderboard o podio para abrir su modal con estadísticas personales, barras de desglose de los 3 pilares, curva personal de Rating, historial cara a cara (H2H) y últimas copas (`GET /api/stats/player/{player_id}`).
+- **Nueva Página `7 +INFO`:** Documentación visual integrada explicando cómo funciona el Leaderboard Rating, los pesos por duración de copa y las reglas de calificación.
+
+---
+
 ## [1.2.0] - 2026-11-24
 ### 🖥️ Rediseño Omarchy UI (Quickshell + Hyprland Tiling WM + TUI)
 - **4 Superficies Core de Omarchy Shell:**

@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.2.0)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.0)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -290,6 +290,7 @@ function isAnyModalOpen() {
     'modal-track-selector',
     'modal-character-selector',
     'modal-omarchy-spotlight',
+    'modal-player-profile',
     'modal-changelog',
     'modal-match',
     'modal-session',
@@ -327,6 +328,7 @@ window.addEventListener('keydown', (e) => {
       'modal-track-selector',
       'modal-character-selector',
       'modal-omarchy-spotlight',
+      'modal-player-profile',
       'modal-changelog',
       'modal-match',
       'modal-session',
@@ -371,7 +373,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  const tabMap = { '1': 'dashboard', '2': 'sessions', '3': 'players', '4': 'games', '5': 'email', '6': 'backup' };
+  const tabMap = { '1': 'dashboard', '2': 'sessions', '3': 'players', '4': 'games', '5': 'email', '6': 'backup', '7': 'rating-info' };
   if (tabMap[e.key] && !isAnyModalOpen()) {
     e.preventDefault();
     switchTab(tabMap[e.key]);
@@ -381,7 +383,7 @@ window.addEventListener('keydown', (e) => {
 // Tab Switching
 function switchTab(tabId) {
   currentTab = tabId;
-  const tabs = ['dashboard', 'sessions', 'players', 'games', 'email', 'backup'];
+  const tabs = ['dashboard', 'sessions', 'players', 'games', 'email', 'backup', 'rating-info'];
   tabs.forEach(t => {
     const section = document.getElementById(`tab-${t}`);
     const navBtn = document.getElementById(`nav-${t}`);
@@ -420,7 +422,8 @@ function switchTab(tabId) {
 // DASHBOARD
 // -----------------------------------------------------------------------------
 let evolutionChartInstance = null;
-let currentChartMode = 'cumulative';
+let playerProfileChartInstance = null;
+let currentChartMode = 'rating';
 let cachedTimelineData = null;
 
 async function loadDashboard() {
@@ -487,14 +490,29 @@ async function loadDashboard() {
 
 function switchChartMode(mode) {
   currentChartMode = mode;
-  const cumBtn = document.getElementById('chart-mode-cumulative');
-  const matchBtn = document.getElementById('chart-mode-match');
-  if (mode === 'cumulative') {
-    if (cumBtn) cumBtn.className = 'px-2.5 py-1 rounded-lg font-semibold text-indigo-400 bg-slate-800 transition';
-    if (matchBtn) matchBtn.className = 'px-2.5 py-1 rounded-lg font-medium text-slate-400 hover:text-white transition';
-  } else {
-    if (cumBtn) cumBtn.className = 'px-2.5 py-1 rounded-lg font-medium text-slate-400 hover:text-white transition';
-    if (matchBtn) matchBtn.className = 'px-2.5 py-1 rounded-lg font-semibold text-indigo-400 bg-slate-800 transition';
+  const modes = ['rating', 'cumulative', 'match'];
+  modes.forEach(m => {
+    const btn = document.getElementById(`chart-mode-${m}`);
+    if (!btn) return;
+    if (m === mode) {
+      btn.className = 'px-2.5 py-1 rounded-md font-semibold text-indigo-400 bg-slate-800 transition';
+    } else {
+      btn.className = 'px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white transition';
+    }
+  });
+  const titleEl = document.getElementById('dash-chart-title');
+  const subEl = document.getElementById('dash-chart-subtitle');
+  if (titleEl && subEl) {
+    if (mode === 'rating') {
+      titleEl.textContent = 'EVOLUCIÓN DEL RATING A TRAVÉS DEL TIEMPO';
+      subEl.textContent = 'Progresión del Leaderboard Rating (0–100) tras cada partida';
+    } else if (mode === 'cumulative') {
+      titleEl.textContent = 'EVOLUCIÓN DE PUNTOS ACUMULADOS VS TIEMPO';
+      subEl.textContent = 'Suma acumulada de puntos a lo largo de las sesiones';
+    } else {
+      titleEl.textContent = 'PUNTOS POR PARTIDA VS TIEMPO';
+      subEl.textContent = 'Puntaje individual obtenido en cada copa disputada';
+    }
   }
   if (cachedTimelineData) {
     renderEvolutionChart(cachedTimelineData);
@@ -522,23 +540,39 @@ function renderEvolutionChart(data) {
   const participatingPlayerIds = new Set();
   timeline.forEach(t => {
     Object.keys(t.scores || {}).forEach(pid => participatingPlayerIds.add(Number(pid)));
+    Object.keys(t.ratings || {}).forEach(pid => participatingPlayerIds.add(Number(pid)));
   });
 
-  const palette = ['#6366f1', '#ec4899', '#10b981', '#f59e0b', '#38bdf8', '#a855f7', '#ef4444', '#14b8a6'];
+  const palette = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#14b8a6'];
   const labels = timeline.map(t => t.label || `#${t.match_number}`);
+  const isRatingMode = currentChartMode === 'rating';
 
+  const orderedPids = Array.from(participatingPlayerIds);
   const datasets = [];
   let colorIdx = 0;
-  participatingPlayerIds.forEach(pId => {
+  orderedPids.forEach(pId => {
     const pInfo = players[pId] || {};
     const pName = pInfo.nickname || pInfo.name || `P${pId}`;
     const pColor = pInfo.color_hex || palette[colorIdx % palette.length];
     colorIdx++;
 
     const seriesData = timeline.map(t => {
+      if (isRatingMode) {
+        const rt = (t.ratings && t.ratings[String(pId)]) || null;
+        return rt ? rt.rating : null;
+      }
       const sc = (t.scores && t.scores[String(pId)]) || null;
       if (!sc) return null;
       return currentChartMode === 'cumulative' ? sc.cumulative_score : sc.score;
+    });
+
+    const pointRadii = timeline.map(t => {
+      if (isRatingMode) {
+        const rt = (t.ratings && t.ratings[String(pId)]) || null;
+        if (!rt) return 0;
+        return rt.played_in_match ? (timeline.length > 25 ? 3 : 4.5) : 1.5;
+      }
+      return timeline.length > 20 ? 2 : 4;
     });
 
     datasets.push({
@@ -547,9 +581,9 @@ function renderEvolutionChart(data) {
       borderColor: pColor,
       backgroundColor: pColor + '20',
       borderWidth: 2.5,
-      tension: 0.35,
+      tension: isRatingMode ? 0.22 : 0.35,
       fill: false,
-      pointRadius: timeline.length > 20 ? 2 : 4,
+      pointRadius: pointRadii,
       pointHoverRadius: 6,
       spanGaps: true
     });
@@ -600,11 +634,17 @@ function renderEvolutionChart(data) {
             title: function(tooltipItems) {
               const item = tooltipItems[0];
               const matchObj = timeline[item.dataIndex];
-              return matchObj ? `${matchObj.session_title} · Partida #${matchObj.match_number} (${matchObj.date})` : item.label;
+              return matchObj ? `${matchObj.session_title} · ${matchObj.race_count || 1} carr. (${matchObj.date})` : item.label;
             },
             label: function(context) {
-              const pId = Array.from(participatingPlayerIds)[context.datasetIndex];
+              const pId = orderedPids[context.datasetIndex];
               const matchObj = timeline[context.dataIndex];
+              if (isRatingMode) {
+                const rtObj = matchObj && matchObj.ratings && matchObj.ratings[String(pId)];
+                if (!rtObj) return ` ${context.dataset.label}: ${context.parsed.y}`;
+                const playedTag = rtObj.played_in_match ? '●' : '○';
+                return ` ${playedTag} ${context.dataset.label}: ${rtObj.rating} (Elo ${rtObj.skill_elo} · ${rtObj.ppr} PPR)`;
+              }
               const scObj = matchObj && matchObj.scores && matchObj.scores[String(pId)];
               const charStr = scObj && scObj.character ? ` (${scObj.character})` : '';
               return ` ${context.dataset.label}: ${context.parsed.y} pts${charStr}`;
@@ -618,11 +658,13 @@ function renderEvolutionChart(data) {
           ticks: { color: '#64748b', font: { size: 10 } }
         },
         y: {
+          min: isRatingMode ? 0 : undefined,
+          max: isRatingMode ? 100 : undefined,
           grid: { color: '#1e293b' },
           ticks: { color: '#64748b', font: { size: 10 } },
           title: {
             display: true,
-            text: currentChartMode === 'cumulative' ? 'Puntos Acumulados' : 'Puntos por Partida',
+            text: isRatingMode ? 'Leaderboard Rating (0–100)' : (currentChartMode === 'cumulative' ? 'Puntos Acumulados' : 'Puntos por Partida'),
             color: '#64748b',
             font: { size: 10 }
           }
@@ -862,7 +904,8 @@ function renderPodium(leaderboard) {
   }
   container.classList.remove('hidden');
 
-  const top3 = leaderboard.slice(0, 3);
+  const qualifiedList = leaderboard.filter(r => r.qualified);
+  const top3 = (qualifiedList.length >= 3 ? qualifiedList : leaderboard).slice(0, 3);
   const order = [
     { pos: 2, item: top3[1], height: 'h-28', color: 'border-slate-400 bg-slate-800/80', badge: '🥈 2º' },
     { pos: 1, item: top3[0], height: 'h-36', color: 'border-amber-400 bg-amber-950/30', badge: '👑 1º' },
@@ -877,17 +920,20 @@ function renderPodium(leaderboard) {
     const avatarHtml = it.avatar_url
       ? `<img src="${getApiUrl(it.avatar_url)}" class="w-12 h-12 rounded-full object-cover border-2 shadow-md" style="border-color: ${it.color_hex}">`
       : `<div class="w-12 h-12 rounded-full flex items-center justify-center font-bold text-white text-sm shadow-md" style="background-color: ${it.color_hex}">${it.name.substring(0, 2).toUpperCase()}</div>`;
+    const ratingVal = typeof it.rating === 'number' ? it.rating.toFixed(1) : '0.0';
+    const pprVal = typeof it.ppr === 'number' ? it.ppr.toFixed(2) : '0.00';
 
     return `
-      <div class="flex flex-col items-center justify-end">
-        <div class="mb-2 flex flex-col items-center text-center">
+      <div onclick="openPlayerProfile(${it.player_id})" class="flex flex-col items-center justify-end cursor-pointer group" title="Ver perfil y desglose de ${it.nickname || it.name}">
+        <div class="mb-2 flex flex-col items-center text-center group-hover:-translate-y-0.5 transition">
           ${avatarHtml}
-          <div class="font-bold text-xs text-white mt-1 truncate max-w-[90px]">${it.nickname || it.name}</div>
-          <div class="text-[11px] font-semibold text-amber-400">${it.wins} vic · ${it.races_played || it.matches_played} carr.</div>
+          <div class="font-bold text-xs text-white mt-1 truncate max-w-[95px] group-hover:text-indigo-300 transition">${it.nickname || it.name}</div>
+          <div class="text-[11px] font-semibold text-sky-400 om-mono">${pprVal} PPR</div>
         </div>
-        <div class="w-full ${slot.height} rounded-2xl border ${slot.color} flex flex-col items-center justify-center shadow-lg">
-          <span class="text-base font-black">${slot.badge}</span>
-          <span class="text-[10px] text-slate-400">${it.total_score} pts</span>
+        <div class="w-full ${slot.height} rounded-2xl border ${slot.color} group-hover:border-indigo-400/80 flex flex-col items-center justify-center shadow-lg transition">
+          <span class="text-sm font-black">${slot.badge}</span>
+          <span class="text-lg font-black text-indigo-300 om-mono leading-tight">${ratingVal}</span>
+          <span class="text-[10px] text-slate-400 om-mono">Elo ${it.skill_elo || 1500}</span>
         </div>
       </div>
     `;
@@ -901,35 +947,258 @@ function renderLeaderboard(data) {
     return;
   }
 
-  tbody.innerHTML = data.map(r => {
+  let hasRenderedUnrankedHeader = false;
+  const rowsHtml = [];
+  let officialRank = 0;
+
+  data.forEach(r => {
+    const isQual = r.qualified !== false;
+    if (!isQual && !hasRenderedUnrankedHeader) {
+      hasRenderedUnrankedHeader = true;
+      rowsHtml.push(`
+        <tr class="bg-slate-950/70">
+          <td colspan="9" class="py-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-amber-400/90 om-mono">
+            ⏳ En calificación (requiere ≥3 copas y ≥30 carreras para entrar al ranking oficial)
+          </td>
+        </tr>
+      `);
+    }
+
+    if (isQual) officialRank++;
+    const rankBadge = isQual
+      ? (officialRank === 1 ? '🥇' : officialRank === 2 ? '🥈' : officialRank === 3 ? '🥉' : `#${officialRank}`)
+      : '—';
+
+    const prog = r.qualification_progress || { matches: r.matches_played, min_matches: 3, races: r.races_played, min_races: 30 };
+    const statusBadge = isQual
+      ? `<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold" title="Clasificado">✓</span>`
+      : `<span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 text-[10px] font-bold om-mono" title="En calificación: ${prog.matches}/${prog.min_matches} copas · ${prog.races}/${prog.min_races} carr.">⏳</span>`;
+
     const avatarHtml = r.avatar_url
       ? `<img src="${getApiUrl(r.avatar_url)}" class="w-8 h-8 rounded-full object-cover border" style="border-color: ${r.color_hex}">`
       : `<div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-white text-xs" style="background-color: ${r.color_hex}">${r.name.substring(0, 2).toUpperCase()}</div>`;
 
-    const rankBadge = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`;
+    const ratingVal = typeof r.rating === 'number' ? r.rating.toFixed(1) : '0.0';
+    const pprVal = typeof r.ppr === 'number' ? r.ppr.toFixed(2) : '0.00';
+    const h2hVal = typeof r.h2h_dominance === 'number' ? r.h2h_dominance.toFixed(1) : '0.0';
+    const winPondVal = typeof r.weighted_win_rate === 'number' ? r.weighted_win_rate.toFixed(1) : '0.0';
 
-    return `
-      <tr class="hover:bg-slate-800/40 transition">
-        <td class="py-3 px-4 text-center font-black text-slate-400">${rankBadge}</td>
-        <td class="py-3 px-4 flex items-center gap-3">
-          ${avatarHtml}
-          <div>
-            <div class="font-bold text-white text-sm">${r.name}</div>
-            <div class="text-xs text-slate-400 font-mono">${r.nickname ? '@' + r.nickname : ''}</div>
+    const ratingBadgeClass = r.rating >= 75
+      ? 'bg-indigo-500/20 text-indigo-300 border-indigo-400/40'
+      : r.rating >= 55
+        ? 'bg-sky-500/15 text-sky-300 border-sky-400/30'
+        : 'bg-slate-800 text-slate-300 border-slate-700';
+
+    rowsHtml.push(`
+      <tr onclick="openPlayerProfile(${r.player_id})" class="hover:bg-indigo-500/10 cursor-pointer transition group ${isQual ? '' : 'opacity-75'}">
+        <td class="py-3 px-3 text-center font-black text-slate-400">${rankBadge}</td>
+        <td class="py-3 px-2 text-center">${statusBadge}</td>
+        <td class="py-3 px-3">
+          <div class="flex items-center gap-2.5">
+            ${avatarHtml}
+            <div class="min-w-0">
+              <div class="font-bold text-white text-sm group-hover:text-indigo-300 transition truncate">${r.nickname || r.name}</div>
+              <div class="text-[11px] text-slate-400 truncate">${r.nickname ? r.name : ''}${!isQual ? ` · ${prog.matches}/${prog.min_matches} copas` : ''}</div>
+            </div>
           </div>
         </td>
-        <td class="py-3 px-4 text-center text-slate-300 font-semibold">${r.matches_played}</td>
-        <td class="py-3 px-4 text-center text-sky-400 font-bold">${r.races_played || r.matches_played}</td>
-        <td class="py-3 px-4 text-center text-emerald-400 font-bold">${r.wins}</td>
-        <td class="py-3 px-4 text-center">
-          <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${r.win_rate >= 50 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-slate-800 text-slate-400'}">${r.win_rate}%</span>
+        <td class="py-3 px-3 text-right">
+          <span class="inline-block px-2.5 py-0.5 rounded-lg border font-black text-sm om-mono ${ratingBadgeClass}">${ratingVal}</span>
         </td>
-        <td class="py-3 px-4 text-center text-amber-400">${r.podiums}</td>
-        <td class="py-3 px-4 text-right font-black text-indigo-300">${r.total_score}</td>
-        <td class="py-3 px-4 text-right text-slate-400 font-mono">${r.avg_score}</td>
+        <td class="py-3 px-3 text-right font-mono text-purple-300 font-semibold">${r.skill_elo || 1500}</td>
+        <td class="py-3 px-3 text-right font-mono text-sky-300 font-bold">${pprVal}</td>
+        <td class="py-3 px-3 text-right font-mono text-slate-200">${h2hVal}%</td>
+        <td class="py-3 px-3 text-right">
+          <span class="px-2 py-0.5 rounded-full text-xs font-semibold om-mono ${r.weighted_win_rate >= 40 ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800/80 text-slate-400'}">${winPondVal}%</span>
+        </td>
+        <td class="py-3 px-3 text-right font-mono text-slate-400 text-xs">${r.races_played || 0} <span class="text-slate-500">(${r.matches_played}c)</span></td>
       </tr>
-    `;
-  }).join('');
+    `);
+  });
+
+  tbody.innerHTML = rowsHtml.join('');
+}
+
+async function openPlayerProfile(playerId) {
+  const modal = document.getElementById('modal-player-profile');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  modal.classList.remove('hidden');
+
+  const gameSelect = document.getElementById('dash-game-filter');
+  const selectedGame = gameSelect ? gameSelect.value : '';
+  const includePractice = document.getElementById('dash-practice-toggle')?.checked || false;
+
+  let url = `/api/stats/player/${playerId}?include_practice=${includePractice}`;
+  if (selectedGame) url += `&game_id=${encodeURIComponent(selectedGame)}`;
+
+  document.getElementById('pp-name').textContent = 'Cargando...';
+  document.getElementById('pp-h2h-list').innerHTML = '<div class="text-slate-500 py-3 text-center">Cargando...</div>';
+  document.getElementById('pp-recent-list').innerHTML = '<div class="text-slate-500 py-3 text-center">Cargando...</div>';
+
+  try {
+    const res = await fetch(getApiUrl(url));
+    if (!res.ok) throw new Error('Error al cargar el perfil del piloto');
+    const data = await res.json();
+    const p = data.player;
+    const bd = data.rating_breakdown || {};
+
+    // Header
+    const avatarWrap = document.getElementById('pp-avatar-wrap');
+    avatarWrap.innerHTML = p.avatar_url
+      ? `<img src="${getApiUrl(p.avatar_url)}" class="w-14 h-14 rounded-full object-cover border-2 shadow-lg" style="border-color: ${p.color_hex}">`
+      : `<div class="w-14 h-14 rounded-full flex items-center justify-center font-black text-white text-lg shadow-lg" style="background-color: ${p.color_hex}">${p.name.substring(0, 2).toUpperCase()}</div>`;
+
+    document.getElementById('pp-name').textContent = p.name;
+    document.getElementById('pp-nickname').textContent = p.nickname ? `@${p.nickname}` : '';
+    document.getElementById('pp-fav-char').textContent = p.favorite_character ? `· 🏎️ ${p.favorite_character}` : '';
+    document.getElementById('pp-rank-badge').textContent = p.qualified && p.rank ? `#${p.rank}` : 'Provisional';
+
+    const qualBadge = document.getElementById('pp-qual-badge');
+    const prog = p.qualification_progress || { matches: p.matches_played, min_matches: 3, races: p.races_played, min_races: 30 };
+    if (p.qualified) {
+      qualBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 om-mono';
+      qualBadge.textContent = '✓ Clasificado';
+    } else {
+      qualBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 om-mono';
+      qualBadge.textContent = `⏳ En calificación (${prog.matches}/${prog.min_matches}c · ${prog.races}/${prog.min_races}r)`;
+    }
+
+    document.getElementById('pp-rating-big').textContent = (p.rating || 0).toFixed(1);
+
+    // KPIs
+    document.getElementById('pp-kpi-ppr').textContent = `${(p.ppr || 0).toFixed(2)} / 15`;
+    document.getElementById('pp-kpi-best-ppr').textContent = `Mejor copa: ${(p.best_match_ppr || 0).toFixed(2)} PPR`;
+    document.getElementById('pp-kpi-elo').textContent = p.skill_elo || 1500;
+    document.getElementById('pp-kpi-h2h').textContent = `Dominio H2H: ${(p.h2h_dominance || 0).toFixed(1)}%`;
+    document.getElementById('pp-kpi-winpond').textContent = `${(p.weighted_win_rate || 0).toFixed(1)}%`;
+    document.getElementById('pp-kpi-wins').textContent = `${p.wins || 0} vic · ${p.podiums || 0} podios`;
+    document.getElementById('pp-kpi-races').textContent = `${p.races_played || 0} carr.`;
+    document.getElementById('pp-kpi-matches').textContent = `${p.matches_played || 0} copas · ${p.total_score || 0} pts`;
+
+    // Breakdown bars
+    document.getElementById('pp-bd-speed-pts').textContent = (bd.speed_pts || 0).toFixed(1);
+    document.getElementById('pp-bd-speed-bar').style.width = `${Math.min(100, bd.speed_pct || 0)}%`;
+    document.getElementById('pp-bd-skill-pts').textContent = (bd.skill_pts || 0).toFixed(1);
+    document.getElementById('pp-bd-skill-bar').style.width = `${Math.min(100, bd.skill_pct || 0)}%`;
+    document.getElementById('pp-bd-wins-pts').textContent = (bd.wins_pts || 0).toFixed(1);
+    document.getElementById('pp-bd-wins-bar').style.width = `${Math.min(100, bd.wins_pct || 0)}%`;
+
+    // Personal Rating History Chart
+    const canvas = document.getElementById('player-profile-chart');
+    if (playerProfileChartInstance) {
+      playerProfileChartInstance.destroy();
+      playerProfileChartInstance = null;
+    }
+    const hist = data.rating_history || [];
+    if (canvas && typeof Chart !== 'undefined' && hist.length > 0) {
+      playerProfileChartInstance = new Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: hist.map(h => h.label),
+          datasets: [{
+            label: p.nickname || p.name,
+            data: hist.map(h => h.rating),
+            borderColor: p.color_hex || '#6366f1',
+            backgroundColor: (p.color_hex || '#6366f1') + '22',
+            borderWidth: 2.5,
+            tension: 0.25,
+            fill: true,
+            pointRadius: hist.map(h => h.played_in_match ? 4.5 : 1.5),
+            pointHoverRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              borderColor: '#334155',
+              borderWidth: 1,
+              callbacks: {
+                title: items => {
+                  const h = hist[items[0].dataIndex];
+                  return h ? `${h.session_title} · ${h.race_count}c (${h.date})` : '';
+                },
+                label: ctx => {
+                  const h = hist[ctx.dataIndex];
+                  const tag = h.played_in_match ? '● Jugó' : '○ Vigente';
+                  return ` ${tag} · Rating: ${h.rating} (Elo ${h.skill_elo} · ${h.ppr} PPR)`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { color: '#1e293b' }, ticks: { color: '#64748b', font: { size: 10 } } },
+            y: { min: 0, max: 100, grid: { color: '#1e293b' }, ticks: { color: '#64748b', font: { size: 10 } } }
+          }
+        }
+      });
+    }
+
+    // H2H List
+    const h2hEl = document.getElementById('pp-h2h-list');
+    const h2h = data.h2h_records || [];
+    if (h2h.length === 0) {
+      h2hEl.innerHTML = '<div class="text-slate-500 py-3 text-center">Sin duelos registrados aún.</div>';
+    } else {
+      h2hEl.innerHTML = h2h.map(opp => {
+        const pctColor = opp.win_pct >= 60 ? 'text-emerald-400' : opp.win_pct <= 40 ? 'text-rose-400' : 'text-amber-400';
+        return `
+          <div class="flex items-center justify-between bg-slate-900/70 border border-slate-800/80 rounded-lg px-2.5 py-1.5">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${opp.color_hex}"></span>
+              <span class="font-semibold text-slate-200 truncate">${opp.nickname || opp.name}</span>
+            </div>
+            <div class="flex items-center gap-2.5 om-mono flex-shrink-0">
+              <span class="text-slate-400">${opp.wins}G - ${opp.losses}P${opp.ties ? ` - ${opp.ties}E` : ''}</span>
+              <span class="font-bold ${pctColor} w-11 text-right">${opp.win_pct}%</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Recent Matches List
+    const recEl = document.getElementById('pp-recent-list');
+    const rec = data.recent_matches || [];
+    if (rec.length === 0) {
+      recEl.innerHTML = '<div class="text-slate-500 py-3 text-center">Sin copas registradas aún.</div>';
+    } else {
+      recEl.innerHTML = rec.map(m => {
+        const posBadge = m.rank_position === 1 ? '🥇' : m.rank_position === 2 ? '🥈' : m.rank_position === 3 ? '🥉' : `${m.rank_position}º`;
+        return `
+          <div class="flex items-center justify-between bg-slate-900/70 border border-slate-800/80 rounded-lg px-2.5 py-1.5 gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-slate-200 truncate">${posBadge} <span class="text-slate-400 font-normal">de ${m.players_count}</span> · ${m.race_count} carr.</div>
+              <div class="text-[10px] text-slate-500 truncate">${m.date}${m.character ? ` · ${m.character}` : ''}</div>
+            </div>
+            <div class="text-right om-mono flex-shrink-0">
+              <div class="font-bold text-sky-400">${m.ppr} PPR</div>
+              <div class="text-[10px] text-slate-400">${m.score} pts</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  } catch (err) {
+    console.error('Error loading player profile:', err);
+    document.getElementById('pp-name').textContent = 'Error al cargar perfil';
+  }
+}
+
+function closePlayerProfileModal() {
+  const modal = document.getElementById('modal-player-profile');
+  if (modal) {
+    modal.style.display = 'none';
+    modal.classList.add('hidden');
+  }
+  if (playerProfileChartInstance) {
+    playerProfileChartInstance.destroy();
+    playerProfileChartInstance = null;
+  }
 }
 
 function renderRecentMatches(matches) {

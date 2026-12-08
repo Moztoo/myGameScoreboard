@@ -3,8 +3,89 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from typing import List, Dict, Any, Optional
 from database import get_db_connection, get_match_race_count
+from rating_engine import (
+    compute_leaderboard_ratings,
+    compute_rating_timeline,
+    compute_player_h2h,
+)
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
+
+
+def _fetch_matches_for_rating(
+    cursor,
+    game_id: Optional[str] = None,
+    include_practice: bool = False,
+    month: Optional[str] = None,
+):
+    """Fetch players_map and chronological matches with scores for rating calculations."""
+    cursor.execute("SELECT id, name, nickname, avatar_url, color_hex FROM players")
+    players_map = {row["id"]: dict(row) for row in cursor.fetchall()}
+
+    query = """
+    SELECT
+        m.id AS match_id,
+        m.session_id,
+        m.match_number,
+        m.match_type,
+        m.rule_values_json,
+        m.is_practice,
+        m.played_at,
+        s.title AS session_title,
+        s.started_at AS session_date,
+        s.game_id,
+        g.name AS game_name,
+        (SELECT COUNT(*) FROM match_races mr WHERE mr.match_id = m.id) AS rec_races
+    FROM matches m
+    JOIN sessions s ON m.session_id = s.id
+    JOIN games g ON s.game_id = g.id
+    WHERE 1=1
+    """
+    params = []
+    if not include_practice:
+        query += " AND m.is_practice = 0"
+    if game_id:
+        query += " AND (s.game_id = ? OR s.game_id LIKE ?)"
+        params.extend([game_id, f"%{game_id}%"])
+    if month:
+        query += " AND strftime('%Y-%m', m.played_at) = ?"
+        params.append(month)
+
+    query += " ORDER BY m.played_at ASC, m.id ASC"
+    cursor.execute(query, params)
+    match_rows = cursor.fetchall()
+
+    matches_data = []
+    for m in match_rows:
+        m_id = m["match_id"]
+        rules = json.loads(m["rule_values_json"] or "{}")
+        race_count = get_match_race_count(rules, m["match_type"], m["rec_races"])
+
+        cursor.execute("""
+        SELECT ms.player_id, ms.score, ms.rank_position, ms.metrics_json
+        FROM match_scores ms
+        WHERE ms.match_id = ?
+        ORDER BY ms.score DESC, ms.rank_position ASC
+        """, (m_id,))
+        score_rows = [dict(r) for r in cursor.fetchall()]
+
+        matches_data.append({
+            "match_id": m_id,
+            "session_id": m["session_id"],
+            "session_title": m["session_title"],
+            "session_date": str(m["session_date"] or ""),
+            "game_id": m["game_id"],
+            "game_name": m["game_name"],
+            "match_number": m["match_number"],
+            "match_type": m["match_type"],
+            "rule_values": rules,
+            "race_count": race_count,
+            "is_practice": bool(m["is_practice"]),
+            "played_at": str(m["played_at"] or ""),
+            "scores": score_rows,
+        })
+
+    return players_map, matches_data
 
 
 @router.get("/overview")
@@ -73,96 +154,13 @@ def get_leaderboard(game_id: Optional[str] = None, include_practice: bool = Fals
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    query = """
-    SELECT 
-        p.id AS player_id,
-        p.name,
-        p.nickname,
-        p.avatar_url,
-        p.color_hex,
-        COUNT(ms.id) AS matches_played,
-        SUM(CASE WHEN ms.rank_position = 1 THEN 1 ELSE 0 END) AS wins,
-        SUM(CASE WHEN ms.rank_position <= 3 THEN 1 ELSE 0 END) AS podiums,
-        SUM(ms.score) AS total_score,
-        AVG(ms.score) AS avg_score
-    FROM players p
-    JOIN match_scores ms ON p.id = ms.player_id
-    JOIN matches m ON ms.match_id = m.id
-    JOIN sessions s ON m.session_id = s.id
-    WHERE 1=1
-    """
-    params = []
-    if not include_practice:
-        query += " AND m.is_practice = 0"
-    if game_id:
-        query += " AND s.game_id = ?"
-        params.append(game_id)
-    if month:
-        query += " AND strftime('%Y-%m', m.played_at) = ?"
-        params.append(month)
-
-    query += """
-    GROUP BY p.id
-    ORDER BY wins DESC, total_score DESC, matches_played DESC
-    """
-    cursor.execute(query, params)
-    rows = cursor.fetchall()
-
-    # Calculate races per player (total and monthly)
-    race_query = """
-    SELECT ms.player_id, m.rule_values_json, m.match_type, m.played_at
-    FROM match_scores ms
-    JOIN matches m ON ms.match_id = m.id
-    JOIN sessions s ON m.session_id = s.id
-    WHERE 1=1
-    """
-    race_params = []
-    if not include_practice:
-        race_query += " AND m.is_practice = 0"
-    if game_id:
-        race_query += " AND s.game_id = ?"
-        race_params.append(game_id)
-    if month:
-        race_query += " AND strftime('%Y-%m', m.played_at) = ?"
-        race_params.append(month)
-
-    cursor.execute(race_query, race_params)
-    player_races = {}
-    player_monthly_races = {}
-    current_month_str = datetime.now().strftime("%Y-%m")
-
-    for r_row in cursor.fetchall():
-        pid = r_row["player_id"]
-        rc = get_match_race_count(r_row["rule_values_json"], r_row["match_type"])
-        player_races[pid] = player_races.get(pid, 0) + rc
-        if str(r_row["played_at"] or "")[:7] == current_month_str:
-            player_monthly_races[pid] = player_monthly_races.get(pid, 0) + rc
-
+    players_map, matches_data = _fetch_matches_for_rating(
+        cursor, game_id=game_id, include_practice=include_practice, month=month
+    )
     conn.close()
 
-    result = []
-    for rank, r in enumerate(rows, start=1):
-        played = r["matches_played"] or 0
-        wins = r["wins"] or 0
-        win_rate = round((wins / played * 100), 1) if played > 0 else 0.0
-        result.append({
-            "rank": rank,
-            "player_id": r["player_id"],
-            "name": r["name"],
-            "nickname": r["nickname"] or "",
-            "avatar_url": r["avatar_url"],
-            "color_hex": r["color_hex"] or "#3b82f6",
-            "matches_played": played,
-            "races_played": player_races.get(r["player_id"], 0),
-            "monthly_races": player_monthly_races.get(r["player_id"], 0),
-            "wins": wins,
-            "podiums": r["podiums"] or 0,
-            "win_rate": win_rate,
-            "total_score": round(r["total_score"] or 0.0, 1),
-            "avg_score": round(r["avg_score"] or 0.0, 1)
-        })
-
-    return result
+    current_month_str = datetime.now().strftime("%Y-%m")
+    return compute_leaderboard_ratings(matches_data, players_map, current_month_str=current_month_str)
 
 
 @router.get("/recent_matches")
@@ -323,15 +321,40 @@ def get_timeline(game_id: Optional[str] = None, include_practice: bool = False, 
         timeline_points.append({
             "match_id": m_id,
             "match_number": m["match_number"],
+            "match_type": m["match_type"],
             "session_id": m["session_id"],
             "session_title": m["session_title"],
             "game_id": m["game_id"],
             "game_name": m["game_name"],
             "date": date_str,
-            "label": f"#{m['match_number']} ({date_str[5:] if len(date_str) >= 5 else date_str})",
+            "label": f"P{idx} ({match_races}c)",
             "race_count": match_races,
-            "scores": scores_by_player
+            "scores": scores_by_player,
+            "_raw_scores": [
+                {
+                    "player_id": sc["player_id"],
+                    "score": sc["score"],
+                    "rank_position": sc["rank_position"],
+                }
+                for sc in scores_rows
+            ],
         })
+
+    # Compute chronological Leaderboard Rating trajectory across timeline matches
+    rating_inputs = [
+        {
+            "match_id": tp["match_id"],
+            "match_type": tp["match_type"],
+            "race_count": tp["race_count"],
+            "played_at": tp["date"],
+            "scores": tp["_raw_scores"],
+        }
+        for tp in timeline_points
+    ]
+    rating_snapshots = compute_rating_timeline(rating_inputs, players_map)
+    for tp, snap in zip(timeline_points, rating_snapshots):
+        tp["ratings"] = {str(pid): info for pid, info in snap.items()}
+        tp.pop("_raw_scores", None)
 
     # Character stats list
     char_stats = []
@@ -559,4 +582,131 @@ def get_tracks_and_classes_stats(game_id: Optional[str] = None, include_practice
     return {
         "track_stats": track_stats,
         "class_stats": class_stats
+    }
+
+
+@router.get("/player/{player_id}")
+def get_player_profile_stats(
+    player_id: int,
+    game_id: Optional[str] = None,
+    include_practice: bool = False,
+    month: Optional[str] = None,
+):
+    """Return detailed personal statistics, Leaderboard Rating breakdown, rating history, H2H, and recent cups."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    players_map, matches_data = _fetch_matches_for_rating(
+        cursor, game_id=game_id, include_practice=include_practice, month=month
+    )
+    conn.close()
+
+    if player_id not in players_map:
+        raise HTTPException(status_code=404, detail="Jugador no encontrado")
+
+    current_month_str = datetime.now().strftime("%Y-%m")
+    leaderboard = compute_leaderboard_ratings(matches_data, players_map, current_month_str=current_month_str)
+    player_entry = next((r for r in leaderboard if r["player_id"] == player_id), None)
+
+    if player_entry is None:
+        pinfo = players_map[player_id]
+        return {
+            "player": {
+                "player_id": player_id,
+                "name": pinfo["name"],
+                "nickname": pinfo.get("nickname") or "",
+                "avatar_url": pinfo.get("avatar_url"),
+                "color_hex": pinfo.get("color_hex") or "#3b82f6",
+                "rank": None,
+                "rating": 0.0,
+                "skill_elo": 1500,
+                "ppr": 0.0,
+                "h2h_dominance": 0.0,
+                "weighted_win_rate": 0.0,
+                "qualified": False,
+                "qualification_progress": {"matches": 0, "min_matches": 3, "races": 0, "min_races": 30},
+                "matches_played": 0,
+                "races_played": 0,
+                "wins": 0,
+                "podiums": 0,
+                "total_score": 0.0,
+                "favorite_character": None,
+                "best_match_ppr": 0.0,
+            },
+            "rating_breakdown": {
+                "speed_pts": 0.0, "speed_max": 55, "speed_pct": 0.0,
+                "skill_pts": 0.0, "skill_max": 35, "skill_pct": 0.0,
+                "wins_pts": 0.0, "wins_max": 10, "wins_pct": 0.0,
+            },
+            "rating_history": [],
+            "h2h_records": [],
+            "recent_matches": [],
+        }
+
+    # Chronological rating history for this player
+    snapshots = compute_rating_timeline(matches_data, players_map)
+    rating_history = []
+    for idx, (m, snap) in enumerate(zip(matches_data, snapshots), start=1):
+        if player_id in snap:
+            info = snap[player_id]
+            date_str = str(m["played_at"])[:10] if m["played_at"] else str(m["session_date"])[:10]
+            rating_history.append({
+                "match_id": m["match_id"],
+                "label": f"P{idx} ({m['race_count']}c)",
+                "date": date_str,
+                "session_title": m["session_title"],
+                "race_count": m["race_count"],
+                "rating": info["rating"],
+                "skill_elo": info["skill_elo"],
+                "ppr": info["ppr"],
+                "played_in_match": info["played_in_match"],
+            })
+
+    # Character usage, best match PPR, and recent matches for this player
+    char_counts: Dict[str, int] = {}
+    best_match_ppr = 0.0
+    player_matches = []
+
+    for m in matches_data:
+        sc_rows = m["scores"]
+        n_players = len(sc_rows)
+        my_row = next((r for r in sc_rows if int(r["player_id"]) == player_id), None)
+        if not my_row:
+            continue
+        metrics = json.loads(my_row.get("metrics_json") or "{}")
+        char_name = metrics.get("character")
+        if char_name:
+            char_counts[char_name] = char_counts.get(char_name, 0) + 1
+        rc = max(1, int(m["race_count"] or 1))
+        m_ppr = round(float(my_row["score"]) / rc, 2)
+        if m_ppr > best_match_ppr:
+            best_match_ppr = m_ppr
+        date_str = str(m["played_at"])[:10] if m["played_at"] else str(m["session_date"])[:10]
+        player_matches.append({
+            "match_id": m["match_id"],
+            "session_title": m["session_title"],
+            "match_number": m["match_number"],
+            "date": date_str,
+            "race_count": rc,
+            "rank_position": int(my_row["rank_position"]),
+            "players_count": n_players,
+            "score": round(float(my_row["score"]), 1),
+            "ppr": m_ppr,
+            "character": char_name or "",
+            "class_mode": (m.get("rule_values") or {}).get("clase", ""),
+        })
+
+    favorite_character = max(char_counts.items(), key=lambda x: x[1])[0] if char_counts else None
+    h2h_records = compute_player_h2h(matches_data, player_id, players_map)
+
+    player_summary = dict(player_entry)
+    player_summary["favorite_character"] = favorite_character
+    player_summary["best_match_ppr"] = best_match_ppr
+
+    return {
+        "player": player_summary,
+        "rating_breakdown": player_entry["rating_breakdown"],
+        "rating_history": rating_history,
+        "h2h_records": h2h_records,
+        "recent_matches": list(reversed(player_matches[-12:])),
     }

@@ -545,8 +545,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.2.0"
-    assert "1.2.0" in cl_data["changelog"]
+    assert cl_data["version"] == "1.3.0"
+    assert "1.3.0" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -554,3 +554,75 @@ def test_capture_mode_races_burndown_and_track_analytics():
     assert cup_icon.status_code == 200
     track_icon = client.get("/static/img/mk8/tracks/c01_t01_mario_kart_stadium.png")
     assert track_icon.status_code == 200
+
+
+def test_leaderboard_rating_normalization_timeline_and_player_profile():
+    """Verify normalized Leaderboard Rating, qualification threshold, rating timeline, and player profile endpoint."""
+    p1 = client.post("/api/players", json={"name": "Mozto", "nickname": "Mozto", "color_hex": "#ef4444"}).json()
+    p2 = client.post("/api/players", json={"name": "Ray", "nickname": "Ray", "color_hex": "#3b82f6"}).json()
+    p3 = client.post("/api/players", json={"name": "Mike", "nickname": "Mike", "color_hex": "#06b6d4"}).json()
+
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_kart_8",
+        "title": "Copa Rating Test",
+        "player_ids": [p1["id"], p2["id"], p3["id"]]
+    }).json()
+    sid = sess["id"]
+
+    # Match 1: Long 24-race cup won by Mozto (all 3 players)
+    client.post(f"/api/sessions/{sid}/matches", json={
+        "match_type": "Torneo / Copa Completa",
+        "rule_values": {"clase": "Carrera espejo", "carreras": "24 carreras"},
+        "is_practice": False,
+        "scores": [
+            {"player_id": p1["id"], "score": 300, "rank_position": 1, "metrics": {"character": "Shy Guy"}},
+            {"player_id": p2["id"], "score": 260, "rank_position": 2, "metrics": {"character": "Peach"}},
+            {"player_id": p3["id"], "score": 210, "rank_position": 3, "metrics": {"character": "Yoshi"}}
+        ]
+    })
+
+    # Match 2 & 3: Two short 4-race cups won by Ray vs Mozto (Mike absent)
+    for _ in range(2):
+        client.post(f"/api/sessions/{sid}/matches", json={
+            "match_type": "Torneo / Copa Completa",
+            "rule_values": {"clase": "Carrera espejo", "carreras": "4 carreras"},
+            "is_practice": False,
+            "scores": [
+                {"player_id": p2["id"], "score": 52, "rank_position": 1, "metrics": {"character": "Peach"}},
+                {"player_id": p1["id"], "score": 48, "rank_position": 2, "metrics": {"character": "Shy Guy"}}
+            ]
+        })
+
+    # 1. Leaderboard Rating checks
+    lb = client.get("/api/stats/leaderboard?game_id=mario_kart_8").json()
+    assert len(lb) == 3
+
+    by_id = {r["player_id"]: r for r in lb}
+    # Mozto & Ray have 3 matches and 32 races -> qualified; Mike has 1 match / 24 races -> unqualified
+    assert by_id[p1["id"]]["qualified"] is True
+    assert by_id[p2["id"]]["qualified"] is True
+    assert by_id[p3["id"]]["qualified"] is False
+    # Unqualified player must appear after qualified players
+    assert lb[-1]["player_id"] == p3["id"]
+    # Mozto's 24-race win + higher PPR (396/32=12.38 vs 364/32=11.38) keeps Mozto #1 over Ray's two 4-race wins
+    assert lb[0]["player_id"] == p1["id"]
+    assert by_id[p1["id"]]["rating"] > by_id[p2["id"]]["rating"]
+    assert "rating_breakdown" in by_id[p1["id"]]
+
+    # 2. Timeline includes per-match ratings
+    tl = client.get("/api/stats/timeline?game_id=mario_kart_8").json()
+    assert len(tl["timeline"]) == 3
+    last_point = tl["timeline"][-1]
+    assert "ratings" in last_point
+    assert str(p1["id"]) in last_point["ratings"]
+    assert last_point["ratings"][str(p3["id"])]["played_in_match"] is False
+
+    # 3. Player profile endpoint
+    prof = client.get(f"/api/stats/player/{p1['id']}?game_id=mario_kart_8").json()
+    assert prof["player"]["player_id"] == p1["id"]
+    assert prof["player"]["favorite_character"] == "Shy Guy"
+    assert len(prof["rating_history"]) == 3
+    assert len(prof["h2h_records"]) == 2
+    assert len(prof["recent_matches"]) == 3
+    bd = prof["rating_breakdown"]
+    assert abs((bd["speed_pts"] + bd["skill_pts"] + bd["wins_pts"]) - prof["player"]["rating"]) <= 0.2
