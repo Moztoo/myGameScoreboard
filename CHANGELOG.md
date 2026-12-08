@@ -2,6 +2,14 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.4.0] - 2026-12-07
+### 👑 Títulos Exclusivos Arrebatables y Sistema de Logros (19)
+- **8 Títulos Exclusivos Arrebatables (`GET /api/stats/titles`):** Badges únicos de **1 solo poseedor a la vez** que cambian de manos automáticamente cuando otro piloto supera la marca o gana la siguiente copa: *👑 Líder Supremo*, *⚡ El Más Rápido*, *🥊 Campeón Vigente*, *🔥 Racha Legendaria*, *🦅 Rey de la Remontada*, *🏰 Conquistador de Pistas*, *🛡️ Incombustible* y *🎭 El Más Fiel* (mostrando marca defendida y retador `#2`).
+- **19 Logros Permanentes en 5 Categorías:** Trofeos con rarezas (`Común`, `Raro`, `Épico`, `Legendario`) y barras de progreso en los bloqueados, calculados dinámicamente desde la base de datos actual.
+- **Integración Total en UI:** Tira de **👑 Títulos Exclusivos en Disputa** en el Dashboard, pills dorados + resumen de logros en las tarjetas de `3 JUGADORES`, y **Vitrina de Logros** filtrable (`Todos | Desbloqueados | Por lograr`) dentro del perfil de cada piloto.
+
+---
+
 ## [1.3.3] - 2026-12-07
 ### 🏁 Mejores Pistas en Tarjetas y Perfil de Jugadores
 - **Tarjetas en `3 JUGADORES`:** Cada jugador ahora muestra sus **Top 3 Mejores Pistas** (miniatura, puntos promedio y posición promedio) junto a un acceso directo **`📊 Perfil`** para abrir su desglose del Rating.

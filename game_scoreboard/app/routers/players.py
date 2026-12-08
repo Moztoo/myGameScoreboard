@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from typing import List, Dict, Any, Optional
 from database import get_db_connection, AVATARS_DIR
 from models import PlayerCreate, PlayerUpdate, PlayerResponse
+from achievements_engine import compute_players_achievements_and_titles
 
 router = APIRouter(prefix="/api/players", tags=["players"])
 
@@ -58,6 +59,9 @@ def list_players():
                 "avg_points": round(tr["avg_points"] or 0.0, 1),
             })
 
+    ach_data = compute_players_achievements_and_titles(cursor, include_practice=False)
+    ach_by_pid = ach_data["by_player"]
+
     conn.close()
 
     result = []
@@ -65,6 +69,7 @@ def list_players():
         total = r["total_matches"] or 0
         wins = r["wins"] or 0
         rate = round((wins / total * 100), 1) if total > 0 else 0.0
+        p_ach = ach_by_pid.get(r["id"], {})
         result.append({
             "id": r["id"],
             "name": r["name"],
@@ -76,7 +81,9 @@ def list_players():
             "total_matches": total,
             "wins": wins,
             "win_rate": rate,
-            "best_tracks": tracks_by_player.get(r["id"], [])
+            "best_tracks": tracks_by_player.get(r["id"], []),
+            "exclusive_titles": p_ach.get("exclusive_titles", []),
+            "achievements_summary": p_ach.get("achievements_summary", {"unlocked_count": 0, "total_count": 19, "top_badges": []}),
         })
     return result
 

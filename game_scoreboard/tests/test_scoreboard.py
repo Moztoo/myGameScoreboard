@@ -550,8 +550,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.3.3"
-    assert "1.3.3" in cl_data["changelog"]
+    assert cl_data["version"] == "1.4.0"
+    assert "1.4.0" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -710,3 +710,90 @@ def test_match_cup_detail_evolution():
     p1_prof = client.get(f"/api/stats/player/{p1['id']}?game_id=mario_kart_8").json()
     assert len(p1_prof["best_tracks"]) == 3
     assert p1_prof["best_tracks"][0]["wins"] == 1
+
+
+def test_achievements_and_exclusive_stealable_titles():
+    """Verify permanent achievements, progress tracking, and stealable exclusive titles (1 holder each)."""
+    p1 = client.post("/api/players", json={"name": "Mozto", "nickname": "Mozto", "color_hex": "#ef4444"}).json()
+    p2 = client.post("/api/players", json={"name": "Gabo", "nickname": "Gabo", "color_hex": "#22c55e"}).json()
+
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_kart_8",
+        "title": "Copa Logros",
+        "player_ids": [p1["id"], p2["id"]]
+    }).json()
+    sid = sess["id"]
+
+    # Cup 1 (4 races): Mozto wins 3 in a row (Imparable!), Gabo finishes 12th on R3 then 1st on R4 (Blue Shell + Phoenix!)
+    # Scores: Mozto = 15+15+15+10 = 55, Gabo = 12+12+1+15 = 40 (wait: make it close by 3 pts -> Mozto 15+15+15+8=53, Gabo 12+12+1+15=40 -> diff 13)
+    races_1 = [
+        {"race_number": 1, "cup_name": "🍄 Copa Champiñón", "track_name": "Estadio Mario Kart", "class_mode": "150cc", "scores": [
+            {"player_id": p1["id"], "position": 1, "points": 15},
+            {"player_id": p2["id"], "position": 2, "points": 12},
+        ]},
+        {"race_number": 2, "cup_name": "🍄 Copa Champiñón", "track_name": "Parque Acuático", "class_mode": "150cc", "scores": [
+            {"player_id": p1["id"], "position": 1, "points": 15},
+            {"player_id": p2["id"], "position": 2, "points": 12},
+        ]},
+        {"race_number": 3, "cup_name": "🍄 Copa Champiñón", "track_name": "Barranco Goloso", "class_mode": "150cc", "scores": [
+            {"player_id": p1["id"], "position": 1, "points": 15},
+            {"player_id": p2["id"], "position": 12, "points": 1},
+        ]},
+        {"race_number": 4, "cup_name": "🍄 Copa Champiñón", "track_name": "Ruinas Roca Picuda", "class_mode": "150cc", "scores": [
+            {"player_id": p2["id"], "position": 1, "points": 15},
+            {"player_id": p1["id"], "position": 4, "points": 9},
+        ]},
+    ]
+    client.post(f"/api/sessions/{sid}/matches", json={
+        "match_type": "Torneo / Copa Completa",
+        "rule_values": {"clase": "150cc", "carreras": "4 carreras"},
+        "is_practice": False,
+        "scores": [
+            {"player_id": p1["id"], "score": 0, "rank_position": 1, "metrics": {"character": "Shy Guy"}},
+            {"player_id": p2["id"], "score": 0, "rank_position": 2, "metrics": {"character": "Toad"}},
+        ],
+        "races": races_1,
+    })
+
+    # Verify titles after Cup 1
+    titles_1 = client.get("/api/stats/titles?game_id=mario_kart_8").json()["titles"]
+    t_map_1 = {t["id"]: t for t in titles_1}
+    assert t_map_1["reigning_champ"]["holder_id"] == p1["id"]
+    assert t_map_1["streak_holder"]["holder_id"] == p1["id"]
+    assert t_map_1["comeback_king"]["holder_id"] == p2["id"]
+
+    # Cup 2 (2 races): Gabo steals 'Campeón Vigente' by 2 points (Photo Finish + Almost Champ for Mozto!)
+    client.post(f"/api/sessions/{sid}/matches", json={
+        "match_type": "Torneo / Copa Completa",
+        "rule_values": {"clase": "150cc", "carreras": "2 carreras"},
+        "is_practice": False,
+        "scores": [
+            {"player_id": p2["id"], "score": 27, "rank_position": 1, "metrics": {"character": "Toad"}},
+            {"player_id": p1["id"], "score": 25, "rank_position": 2, "metrics": {"character": "Shy Guy"}},
+        ],
+    })
+
+    titles_2 = client.get("/api/stats/titles?game_id=mario_kart_8").json()["titles"]
+    t_map_2 = {t["id"]: t for t in titles_2}
+    # Gabo stole reigning_champ from Mozto!
+    assert t_map_2["reigning_champ"]["holder_id"] == p2["id"]
+
+    # Verify achievements in /api/stats/player/{id}
+    p1_prof = client.get(f"/api/stats/player/{p1['id']}?game_id=mario_kart_8").json()
+    p1_ach = {a["id"]: a for a in p1_prof["achievements"]}
+    assert p1_ach["unstoppable"]["unlocked"] is True
+    assert p1_ach["almost_champ"]["unlocked"] is True
+    assert p1_ach["centurion"]["unlocked"] is False
+    assert p1_ach["centurion"]["progress"] == 6
+
+    p2_prof = client.get(f"/api/stats/player/{p2['id']}?game_id=mario_kart_8").json()
+    p2_ach = {a["id"]: a for a in p2_prof["achievements"]}
+    assert p2_ach["phoenix"]["unlocked"] is True
+    assert p2_ach["blue_shell"]["unlocked"] is True
+    assert p2_ach["photo_finish"]["unlocked"] is True
+
+    # Verify /api/players exposes exclusive_titles and achievements_summary
+    players_res = client.get("/api/players").json()
+    gabo_card = next(x for x in players_res if x["id"] == p2["id"])
+    assert gabo_card["achievements_summary"]["unlocked_count"] >= 4
+    assert any(t["id"] == "reigning_champ" for t in gabo_card["exclusive_titles"])

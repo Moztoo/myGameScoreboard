@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.3)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.4.0)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -428,6 +428,7 @@ let playerProfileChartInstance = null;
 let cupDetailPosChartInstance = null;
 let cupDetailCumChartInstance = null;
 let trackDetailChartInstance = null;
+let cachedPlayerAchievements = [];
 let currentChartMode = 'rating';
 let cachedTimelineData = null;
 
@@ -480,6 +481,15 @@ async function loadDashboard() {
     if (trkRes.ok) {
       const trkData = await trkRes.json();
       renderClassAndTrackAnalytics(trkData);
+    }
+
+    // Load Exclusive Stealable Titles
+    let titlesUrl = `/api/stats/titles?include_practice=${includePractice}`;
+    if (selectedGame) titlesUrl += `&game_id=${encodeURIComponent(selectedGame)}`;
+    const titlesRes = await fetch(getApiUrl(titlesUrl));
+    if (titlesRes.ok) {
+      const titlesData = await titlesRes.json();
+      renderExclusiveTitles(titlesData.titles || []);
     }
 
     // Load Recent Matches
@@ -1081,6 +1091,35 @@ function closeTrackDetailModal() {
   }
 }
 
+function renderExclusiveTitles(titles) {
+  const container = document.getElementById('dash-titles-container');
+  const grid = document.getElementById('dash-titles-grid');
+  if (!container || !grid) return;
+
+  if (!titles || titles.length === 0) {
+    container.classList.add('hidden');
+    return;
+  }
+  container.classList.remove('hidden');
+
+  grid.innerHTML = titles.map(t => {
+    const ch = t.challenger;
+    return `
+      <div onclick="openPlayerProfile(${t.holder_id})" class="p-2.5 rounded-xl bg-gradient-to-br from-amber-500/10 via-slate-950/80 to-slate-950/90 border border-amber-500/30 hover:border-amber-400/70 cursor-pointer transition group space-y-1" title="${t.description}${ch ? ' · Retador: ' + ch.nickname + ' (' + ch.value_label + ')' : ''}">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[10px] font-black uppercase tracking-wider text-amber-300 om-mono truncate">${t.icon} ${t.name}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full flex-shrink-0" style="background-color: ${t.holder_color_hex}"></span>
+          <span class="text-xs font-black text-white group-hover:text-amber-200 truncate transition">${t.holder_nickname || t.holder_name}</span>
+        </div>
+        <div class="text-[10px] text-amber-400/90 font-semibold om-mono truncate">${t.holder_value_label}</div>
+        ${ch ? `<div class="text-[9px] text-slate-500 om-mono truncate">Retador: ${ch.nickname} (${ch.value_label})</div>` : `<div class="text-[9px] text-slate-500 om-mono">Título en juego</div>`}
+      </div>
+    `;
+  }).join('');
+}
+
 function renderPodium(leaderboard) {
   const container = document.getElementById('dash-podium-container');
   const podiumEl = document.getElementById('dash-podium');
@@ -1252,6 +1291,33 @@ async function openPlayerProfile(playerId) {
 
     document.getElementById('pp-rating-big').textContent = (p.rating || 0).toFixed(1);
 
+    // Exclusive Titles Held by this Player
+    const titlesSec = document.getElementById('pp-titles-section');
+    const titlesListEl = document.getElementById('pp-titles-list');
+    const pTitles = data.exclusive_titles || [];
+    if (titlesSec && titlesListEl) {
+      if (pTitles.length === 0) {
+        titlesSec.classList.add('hidden');
+      } else {
+        titlesSec.classList.remove('hidden');
+        titlesListEl.innerHTML = pTitles.map(t => {
+          const ch = t.challenger;
+          return `
+            <div class="p-2.5 rounded-lg bg-slate-950/80 border border-amber-500/35 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-black text-amber-300 text-xs truncate">${t.icon} ${t.name}</div>
+                <div class="text-[10px] text-slate-400 truncate">${t.description}</div>
+              </div>
+              <div class="text-right om-mono flex-shrink-0">
+                <div class="text-[11px] font-bold text-amber-400">${t.holder_value_label}</div>
+                ${ch ? `<div class="text-[9px] text-slate-500">Retador: ${ch.nickname} (${ch.value_label})</div>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
     // KPIs
     document.getElementById('pp-kpi-ppr').textContent = `${(p.ppr || 0).toFixed(2)} / 15`;
     document.getElementById('pp-kpi-best-ppr').textContent = `Mejor copa: ${(p.best_match_ppr || 0).toFixed(2)} PPR`;
@@ -1354,6 +1420,15 @@ async function openPlayerProfile(playerId) {
       }
     }
 
+    // Achievements Showcase
+    cachedPlayerAchievements = data.achievements || [];
+    const achSummary = data.achievements_summary || { unlocked_count: 0, total_count: cachedPlayerAchievements.length };
+    const achCounter = document.getElementById('pp-ach-counter');
+    if (achCounter) {
+      achCounter.textContent = `${achSummary.unlocked_count}/${achSummary.total_count}`;
+    }
+    filterPlayerAchievements('all');
+
     // H2H List
     const h2hEl = document.getElementById('pp-h2h-list');
     const h2h = data.h2h_records || [];
@@ -1415,6 +1490,70 @@ function closePlayerProfileModal() {
     playerProfileChartInstance.destroy();
     playerProfileChartInstance = null;
   }
+}
+
+function filterPlayerAchievements(mode) {
+  ['all', 'unlocked', 'locked'].forEach(m => {
+    const btn = document.getElementById(`pp-ach-filter-${m}`);
+    if (!btn) return;
+    btn.className = m === mode
+      ? 'px-2 py-0.5 rounded font-bold text-indigo-300 bg-slate-800 transition'
+      : 'px-2 py-0.5 rounded font-medium text-slate-400 hover:text-white transition';
+  });
+
+  const container = document.getElementById('pp-achievements-list');
+  if (!container) return;
+
+  let list = cachedPlayerAchievements || [];
+  if (mode === 'unlocked') list = list.filter(a => a.unlocked);
+  if (mode === 'locked') list = list.filter(a => !a.unlocked);
+
+  if (list.length === 0) {
+    container.innerHTML = `<div class="col-span-full text-center py-4 text-slate-500 text-xs">No hay logros en esta categoría.</div>`;
+    return;
+  }
+
+  const rarityStyles = {
+    legendario: { border: 'border-amber-400/60 bg-amber-500/10', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/40', label: 'LEGENDARIO' },
+    epico: { border: 'border-purple-400/50 bg-purple-500/10', badge: 'bg-purple-500/20 text-purple-300 border-purple-400/40', label: 'ÉPICO' },
+    raro: { border: 'border-sky-400/40 bg-sky-500/10', badge: 'bg-sky-500/20 text-sky-300 border-sky-400/40', label: 'RARO' },
+    comun: { border: 'border-slate-700 bg-slate-900/70', badge: 'bg-slate-800 text-slate-300 border-slate-700', label: 'COMÚN' },
+  };
+
+  container.innerHTML = list.map(a => {
+    const st = rarityStyles[a.rarity] || rarityStyles.comun;
+    const cardCls = a.unlocked
+      ? `${st.border}`
+      : 'border-slate-800/80 bg-slate-900/40 opacity-65';
+    const countTag = a.unlocked && a.count > 1 ? `<span class="text-[10px] font-black text-amber-300 om-mono ml-1">×${a.count}</span>` : '';
+    const progressHtml = a.unlocked
+      ? `<span class="text-[10px] font-bold text-emerald-400 om-mono">✓ Desbloqueado</span>`
+      : `
+        <div class="mt-1.5 space-y-0.5">
+          <div class="flex justify-between text-[9px] text-slate-400 om-mono">
+            <span>Progreso</span>
+            <span>${a.progress}/${a.target}${a.unit ? ' ' + a.unit : ''} (${a.progress_pct}%)</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div class="h-full bg-indigo-500/80 rounded-full" style="width: ${a.progress_pct}%"></div>
+          </div>
+        </div>
+      `;
+
+    return `
+      <div class="p-2.5 rounded-xl border ${cardCls} flex items-start gap-2.5">
+        <div class="text-xl flex-shrink-0 ${a.unlocked ? '' : 'grayscale opacity-70'}">${a.icon}</div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-1">
+            <div class="font-bold text-white text-xs truncate">${a.name}${countTag}</div>
+            <span class="px-1.5 py-0.5 rounded text-[8px] font-black border om-mono flex-shrink-0 ${st.badge}">${st.label}</span>
+          </div>
+          <p class="text-[10px] text-slate-400 mt-0.5 leading-snug">${a.description}</p>
+          <div class="mt-1">${progressHtml}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 async function openCupDetail(matchId) {
@@ -4060,6 +4199,25 @@ async function loadPlayers() {
             <div>
               <div class="text-[10px] text-slate-500 uppercase font-semibold">Win Rate</div>
               <div class="font-bold text-amber-400 text-xs sm:text-sm">${p.win_rate}%</div>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-800/80 space-y-1.5">
+            ${(p.exclusive_titles && p.exclusive_titles.length > 0) ? `
+              <div class="flex flex-wrap gap-1 pb-1">
+                ${p.exclusive_titles.map(t => `
+                  <span onclick="openPlayerProfile(${p.id})" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-black om-mono cursor-pointer hover:bg-amber-500/25 transition" title="Título Exclusivo: ${t.name} (${t.holder_value_label})">
+                    <span>${t.icon}</span><span>${t.name}</span>
+                  </span>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            <div onclick="openPlayerProfile(${p.id})" class="flex items-center justify-between bg-slate-950/60 hover:bg-indigo-500/15 border border-slate-800/70 hover:border-indigo-500/40 rounded-lg px-2 py-1.5 cursor-pointer transition" title="Ver vitrina completa de logros">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 om-mono">🏅 Logros <strong class="text-indigo-300">${(p.achievements_summary && p.achievements_summary.unlocked_count) || 0}/${(p.achievements_summary && p.achievements_summary.total_count) || 19}</strong></span>
+              <span class="flex items-center gap-1 text-sm">
+                ${((p.achievements_summary && p.achievements_summary.top_badges) || []).map(b => `<span title="${b.name}: ${b.description}">${b.icon}</span>`).join('') || '<span class="text-[10px] text-slate-500">—</span>'}
+              </span>
             </div>
           </div>
 

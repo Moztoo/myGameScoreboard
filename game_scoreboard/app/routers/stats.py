@@ -8,6 +8,7 @@ from rating_engine import (
     compute_rating_timeline,
     compute_player_h2h,
 )
+from achievements_engine import compute_players_achievements_and_titles
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
@@ -698,6 +699,9 @@ def get_player_profile_stats(
     best_tracks = player_track_rows[:5]
     worst_tracks = list(reversed(player_track_rows[-3:])) if len(player_track_rows) >= 6 else []
 
+    ach_all = compute_players_achievements_and_titles(cursor, game_id=game_id, include_practice=include_practice)
+    p_ach = ach_all["by_player"].get(player_id, {})
+
     conn.close()
 
     if player_id not in players_map:
@@ -742,6 +746,9 @@ def get_player_profile_stats(
             "recent_matches": [],
             "best_tracks": [],
             "worst_tracks": [],
+            "exclusive_titles": p_ach.get("exclusive_titles", []),
+            "achievements": p_ach.get("achievements", []),
+            "achievements_summary": p_ach.get("achievements_summary", {"unlocked_count": 0, "total_count": 19, "top_badges": []}),
         }
 
     # Chronological rating history for this player
@@ -812,7 +819,20 @@ def get_player_profile_stats(
         "recent_matches": list(reversed(player_matches[-12:])),
         "best_tracks": best_tracks,
         "worst_tracks": worst_tracks,
+        "exclusive_titles": p_ach.get("exclusive_titles", []),
+        "achievements": p_ach.get("achievements", []),
+        "achievements_summary": p_ach.get("achievements_summary", {"unlocked_count": 0, "total_count": 19, "top_badges": []}),
     }
+
+
+@router.get("/titles")
+def get_exclusive_titles(game_id: Optional[str] = None, include_practice: bool = False):
+    """Return the active stealable exclusive titles (1 holder each + challenger #2)."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    res = compute_players_achievements_and_titles(cursor, game_id=game_id, include_practice=include_practice)
+    conn.close()
+    return {"titles": res["exclusive_titles"]}
 
 
 @router.get("/match/{match_id}")
