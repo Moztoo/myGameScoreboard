@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.3.3] - 2026-12-07
+### 🏁 Mejores Pistas en Tarjetas y Perfil de Jugadores
+- **Tarjetas en `3 JUGADORES`:** Cada jugador ahora muestra sus **Top 3 Mejores Pistas** (miniatura, puntos promedio y posición promedio) junto a un acceso directo **`📊 Perfil`** para abrir su desglose del Rating.
+- **Modal de Perfil de Piloto (`#modal-player-profile`):** Nueva sección **`🗺️ Mejores Pistas del Piloto`** (Top 5) con miniatura, carreras, victorias, posición promedio y `pts/c`, clickeable para saltar al desglose de cada pista.
+
+---
+
 ## [1.3.2] - 2026-12-07
 ### 🗺️ Desglose Completo por Pista (TILE 06)
 - **Buscador rápido y vista Rey vs Sufre en TILE 06:** Filtra pistas/copas al instante y muestra al Rey de la Pista junto a quien peor promedia (`💀 Sufre`).

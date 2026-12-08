@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.2)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.3)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -1322,6 +1322,36 @@ async function openPlayerProfile(playerId) {
           }
         }
       });
+    }
+
+    // Best Tracks for this player
+    const btEl = document.getElementById('pp-best-tracks-list');
+    const btList = data.best_tracks || [];
+    if (btEl) {
+      if (btList.length === 0) {
+        btEl.innerHTML = '<div class="col-span-full text-slate-500 py-2 text-center">Registra carreras en Modo Captura para ver las mejores pistas de este piloto.</div>';
+      } else {
+        btEl.innerHTML = btList.map((tr, idx) => {
+          const tIcon = typeof getTrackIconUrl === 'function' ? getTrackIconUrl(tr.track_name) : null;
+          const safeTrackArg = encodeURIComponent(tr.track_name);
+          const rankIcon = idx === 0 ? '👑' : `#${idx + 1}`;
+          return `
+            <div onclick="if (cachedTrackAnalyticsData) { closePlayerProfileModal(); openTrackDetail(decodeURIComponent('${safeTrackArg}')); }" class="flex items-center justify-between bg-slate-900/70 hover:bg-indigo-500/15 border border-slate-800/80 hover:border-indigo-500/40 rounded-lg p-2 gap-2 cursor-pointer transition">
+              <div class="flex items-center gap-2 min-w-0">
+                ${tIcon ? `<img src="${tIcon}" alt="${tr.track_name}" class="w-10 h-6 rounded object-cover border border-slate-700 flex-shrink-0">` : `<span class="text-xs font-black text-amber-400">${rankIcon}</span>`}
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-200 truncate text-[11px]">${rankIcon} ${tr.track_name}</div>
+                  <div class="text-[10px] text-slate-500 om-mono">${tr.races} carr. · ${tr.wins} 🥇 · ${tr.avg_position}º prom</div>
+                </div>
+              </div>
+              <div class="text-right om-mono flex-shrink-0">
+                <div class="font-black text-amber-400 text-xs">${tr.avg_points}</div>
+                <div class="text-[9px] text-slate-500">pts/c</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
     }
 
     // H2H List
@@ -4033,9 +4063,31 @@ async function loadPlayers() {
             </div>
           </div>
 
-          <button onclick="openEditPlayerModal(${p.id})" class="w-full py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
-            <span>✏️</span> Editar Perfil
-          </button>
+          <div class="pt-2 border-t border-slate-800/80 space-y-1.5">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 om-mono">🗺️ Mejores Pistas</div>
+            ${(p.best_tracks && p.best_tracks.length > 0) ? p.best_tracks.map((tr, idx) => {
+              const tIcon = typeof getTrackIconUrl === 'function' ? getTrackIconUrl(tr.track_name) : null;
+              const medal = idx === 0 ? '👑' : `${idx + 1}.`;
+              return `
+                <div class="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800/70 rounded-lg px-2 py-1 text-[11px]">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    ${tIcon ? `<img src="${tIcon}" alt="${tr.track_name}" class="w-7 h-4 rounded object-cover border border-slate-700 flex-shrink-0">` : `<span class="text-[10px]">${medal}</span>`}
+                    <span class="text-slate-200 font-semibold truncate" title="${tr.track_name}">${tr.track_name}</span>
+                  </div>
+                  <span class="om-mono text-[10px] text-amber-400 font-bold flex-shrink-0">${tr.avg_points} pts <span class="text-slate-500 font-normal">(${tr.avg_position}º)</span></span>
+                </div>
+              `;
+            }).join('') : `<div class="text-[11px] text-slate-500 italic">Sin carreras por pista aún</div>`}
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="openPlayerProfile(${p.id})" class="py-1.5 px-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/30 border border-indigo-500/30 text-indigo-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-1 transition">
+              <span>📊</span> Perfil
+            </button>
+            <button onclick="openEditPlayerModal(${p.id})" class="py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-1 transition">
+              <span>✏️</span> Editar
+            </button>
+          </div>
         </div>
       `;
     }).join('');

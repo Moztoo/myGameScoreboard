@@ -550,8 +550,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.3.2"
-    assert "1.3.2" in cl_data["changelog"]
+    assert cl_data["version"] == "1.3.3"
+    assert "1.3.3" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -700,3 +700,13 @@ def test_match_cup_detail_evolution():
     rm = client.get("/api/stats/recent_matches?limit=5").json()
     assert rm[0]["id"] == match_id
     assert rm[0]["has_races"] is True
+
+    # Check player cards (/api/players) and player profile (/api/stats/player/{id}) include best_tracks
+    players_list = client.get("/api/players").json()
+    p1_card = next(x for x in players_list if x["id"] == p1["id"])
+    assert len(p1_card["best_tracks"]) == 3
+    assert p1_card["best_tracks"][0]["avg_points"] == 15.0
+
+    p1_prof = client.get(f"/api/stats/player/{p1['id']}?game_id=mario_kart_8").json()
+    assert len(p1_prof["best_tracks"]) == 3
+    assert p1_prof["best_tracks"][0]["wins"] == 1

@@ -651,6 +651,53 @@ def get_player_profile_stats(
     players_map, matches_data = _fetch_matches_for_rating(
         cursor, game_id=game_id, include_practice=include_practice, month=month
     )
+
+    # Fetch player's best & worst tracks from match_race_scores under the same filters
+    bt_query = """
+    SELECT
+        mr.track_name,
+        MAX(mr.cup_name) AS cup_name,
+        COUNT(*) AS races,
+        SUM(CASE WHEN mrs.position = 1 THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN mrs.position <= 3 THEN 1 ELSE 0 END) AS podiums,
+        AVG(mrs.position) AS avg_position,
+        AVG(mrs.points) AS avg_points,
+        MIN(mrs.position) AS best_position,
+        MAX(mrs.position) AS worst_position
+    FROM match_race_scores mrs
+    JOIN match_races mr ON mrs.race_id = mr.id
+    JOIN matches m ON mr.match_id = m.id
+    JOIN sessions s ON m.session_id = s.id
+    WHERE mrs.player_id = ?
+    """
+    bt_params: List[Any] = [player_id]
+    if not include_practice:
+        bt_query += " AND m.is_practice = 0"
+    if game_id:
+        bt_query += " AND (s.game_id = ? OR s.game_id LIKE ?)"
+        bt_params.extend([game_id, f"%{game_id}%"])
+    if month:
+        bt_query += " AND strftime('%Y-%m', m.played_at) = ?"
+        bt_params.append(month)
+    bt_query += " GROUP BY mr.track_name ORDER BY avg_points DESC, avg_position ASC, races DESC"
+    cursor.execute(bt_query, bt_params)
+    player_track_rows = [
+        {
+            "track_name": tr["track_name"],
+            "cup_name": tr["cup_name"] or "",
+            "races": tr["races"],
+            "wins": tr["wins"] or 0,
+            "podiums": tr["podiums"] or 0,
+            "avg_position": round(tr["avg_position"] or 0.0, 2),
+            "avg_points": round(tr["avg_points"] or 0.0, 1),
+            "best_position": tr["best_position"],
+            "worst_position": tr["worst_position"],
+        }
+        for tr in cursor.fetchall()
+    ]
+    best_tracks = player_track_rows[:5]
+    worst_tracks = list(reversed(player_track_rows[-3:])) if len(player_track_rows) >= 6 else []
+
     conn.close()
 
     if player_id not in players_map:
@@ -693,6 +740,8 @@ def get_player_profile_stats(
             "rating_history": [],
             "h2h_records": [],
             "recent_matches": [],
+            "best_tracks": [],
+            "worst_tracks": [],
         }
 
     # Chronological rating history for this player
@@ -761,6 +810,8 @@ def get_player_profile_stats(
         "rating_history": rating_history,
         "h2h_records": h2h_records,
         "recent_matches": list(reversed(player_matches[-12:])),
+        "best_tracks": best_tracks,
+        "worst_tracks": worst_tracks,
     }
 
 

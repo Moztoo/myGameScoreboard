@@ -26,6 +26,38 @@ def list_players():
     ORDER BY wins DESC, total_matches DESC, p.name ASC
     """)
     rows = cursor.fetchall()
+
+    # Fetch best tracks per player (competitive races from match_race_scores)
+    cursor.execute("""
+    SELECT
+        mrs.player_id,
+        mr.track_name,
+        MAX(mr.cup_name) AS cup_name,
+        COUNT(*) AS races,
+        SUM(CASE WHEN mrs.position = 1 THEN 1 ELSE 0 END) AS wins,
+        AVG(mrs.position) AS avg_position,
+        AVG(mrs.points) AS avg_points
+    FROM match_race_scores mrs
+    JOIN match_races mr ON mrs.race_id = mr.id
+    JOIN matches m ON mr.match_id = m.id
+    WHERE m.is_practice = 0
+    GROUP BY mrs.player_id, mr.track_name
+    ORDER BY mrs.player_id ASC, avg_points DESC, avg_position ASC, races DESC
+    """)
+    tracks_by_player: Dict[int, List[Dict[str, Any]]] = {}
+    for tr in cursor.fetchall():
+        pid = tr["player_id"]
+        lst = tracks_by_player.setdefault(pid, [])
+        if len(lst) < 3:
+            lst.append({
+                "track_name": tr["track_name"],
+                "cup_name": tr["cup_name"] or "",
+                "races": tr["races"],
+                "wins": tr["wins"] or 0,
+                "avg_position": round(tr["avg_position"] or 0.0, 1),
+                "avg_points": round(tr["avg_points"] or 0.0, 1),
+            })
+
     conn.close()
 
     result = []
@@ -43,7 +75,8 @@ def list_players():
             "created_at": str(r["created_at"]),
             "total_matches": total,
             "wins": wins,
-            "win_rate": rate
+            "win_rate": rate,
+            "best_tracks": tracks_by_player.get(r["id"], [])
         })
     return result
 
