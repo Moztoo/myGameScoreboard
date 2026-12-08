@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.4.0)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.4.1)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -841,6 +841,39 @@ function renderClassAndTrackAnalytics(data) {
   renderTrackAnalyticsTable();
 }
 
+let currentTrackViewMode = 'cup';
+const collapsedTrackCups = new Set();
+
+function switchTrackViewMode(mode) {
+  currentTrackViewMode = mode;
+  ['cup', 'flat'].forEach(m => {
+    const btn = document.getElementById(`track-view-${m}`);
+    if (!btn) return;
+    btn.className = m === mode
+      ? 'px-2 py-0.5 rounded font-bold text-indigo-300 bg-slate-800 transition'
+      : 'px-2 py-0.5 rounded font-medium text-slate-400 hover:text-white transition';
+  });
+  renderTrackAnalyticsTable();
+}
+
+function toggleTrackCupGroup(cupKey) {
+  if (collapsedTrackCups.has(cupKey)) {
+    collapsedTrackCups.delete(cupKey);
+  } else {
+    collapsedTrackCups.add(cupKey);
+  }
+  renderTrackAnalyticsTable();
+}
+
+function resolveCupForTrack(trackName, cupName) {
+  if (cupName && cupName.trim()) return cupName.trim();
+  if (typeof MK8_CUPS_CATALOG !== 'undefined') {
+    const found = MK8_CUPS_CATALOG.find(c => (c.tracks || []).includes(trackName));
+    if (found) return found.cup;
+  }
+  return 'Otras Pistas';
+}
+
 function renderTrackAnalyticsTable() {
   const tbody = document.getElementById('dash-track-stats-body');
   if (!tbody) return;
@@ -868,10 +901,11 @@ function renderTrackAnalyticsTable() {
       if (pEntry) {
         rowsData.push({
           track_name: t.track_name,
-          cup_name: t.cup_name,
+          cup_name: resolveCupForTrack(t.track_name, t.cup_name),
           times_played: pEntry.races,
           player: pEntry,
-          worst: null
+          worst: null,
+          all_players: t.players || []
         });
       }
     });
@@ -879,10 +913,11 @@ function renderTrackAnalyticsTable() {
   } else {
     rowsData = trackStats.map(t => ({
       track_name: t.track_name,
-      cup_name: t.cup_name,
+      cup_name: resolveCupForTrack(t.track_name, t.cup_name),
       times_played: t.times_played,
       player: t.best_player,
-      worst: t.worst_player || null
+      worst: t.worst_player || null,
+      all_players: t.players || []
     }));
   }
 
@@ -898,7 +933,7 @@ function renderTrackAnalyticsTable() {
     return;
   }
 
-  tbody.innerHTML = rowsData.map(r => {
+  const renderTrackRow = (r, indented = false) => {
     const p = r.player;
     const w = r.worst;
     const playerBadge = p
@@ -912,12 +947,12 @@ function renderTrackAnalyticsTable() {
     const safeTrackArg = encodeURIComponent(r.track_name);
     return `
       <tr onclick="openTrackDetail(decodeURIComponent('${safeTrackArg}'))" class="hover:bg-indigo-500/10 cursor-pointer transition group" title="Click para ver el desglose completo de ${r.track_name}">
-        <td class="py-2 px-3">
+        <td class="py-2 ${indented ? 'pl-6 pr-3' : 'px-3'}">
           <div class="flex items-center gap-2.5">
-            ${tIcon ? `<img src="${tIcon}" alt="${r.track_name}" class="w-12 h-8 rounded-lg object-cover border border-slate-700 flex-shrink-0">` : ''}
+            ${tIcon ? `<img src="${tIcon}" alt="${r.track_name}" class="w-11 h-7 rounded-lg object-cover border border-slate-700 flex-shrink-0">` : ''}
             <div>
               <div class="font-bold text-white group-hover:text-indigo-300 text-xs transition">${r.track_name}</div>
-              ${r.cup_name ? `<div class="text-[10px] text-slate-400 flex items-center gap-1">${cIcon ? `<img src="${cIcon}" class="w-3.5 h-3.5 object-contain">` : ''}${r.cup_name}</div>` : ''}
+              ${(!indented && r.cup_name) ? `<div class="text-[10px] text-slate-400 flex items-center gap-1">${cIcon ? `<img src="${cIcon}" class="w-3.5 h-3.5 object-contain">` : ''}${r.cup_name}</div>` : ''}
             </div>
           </div>
         </td>
@@ -928,7 +963,104 @@ function renderTrackAnalyticsTable() {
         <td class="py-2 px-3 text-right font-black text-amber-400">${p ? p.avg_points + ' pts' : '-'}</td>
       </tr>
     `;
-  }).join('');
+  };
+
+  if (currentTrackViewMode === 'flat') {
+    tbody.innerHTML = rowsData.map(r => renderTrackRow(r, false)).join('');
+    return;
+  }
+
+  // Group by Cup in official MK8_CUPS_CATALOG order
+  const cupOrderMap = new Map();
+  if (typeof MK8_CUPS_CATALOG !== 'undefined') {
+    MK8_CUPS_CATALOG.forEach((c, idx) => cupOrderMap.set(c.cup, idx));
+  }
+
+  const groupsMap = new Map();
+  rowsData.forEach(r => {
+    const cname = r.cup_name || 'Otras Pistas';
+    if (!groupsMap.has(cname)) {
+      groupsMap.set(cname, { cup_name: cname, tracks: [], total_races: 0, player_agg: {} });
+    }
+    const g = groupsMap.get(cname);
+    g.tracks.push(r);
+    g.total_races += r.times_played;
+    (r.all_players || []).forEach(pl => {
+      if (!g.player_agg[pl.player_id]) {
+        g.player_agg[pl.player_id] = {
+          player_id: pl.player_id,
+          nickname: pl.nickname || pl.name,
+          color_hex: pl.color_hex,
+          races: 0,
+          pts: 0
+        };
+      }
+      g.player_agg[pl.player_id].races += pl.races;
+      g.player_agg[pl.player_id].pts += pl.total_points;
+    });
+  });
+
+  const groups = Array.from(groupsMap.values());
+  groups.sort((a, b) => {
+    const ia = cupOrderMap.has(a.cup_name) ? cupOrderMap.get(a.cup_name) : 999;
+    const ib = cupOrderMap.has(b.cup_name) ? cupOrderMap.get(b.cup_name) : 999;
+    if (ia !== ib) return ia - ib;
+    return a.cup_name.localeCompare(b.cup_name);
+  });
+
+  const htmlParts = [];
+  groups.forEach(g => {
+    // Sort tracks inside cup by official catalog track order when available
+    if (typeof MK8_CUPS_CATALOG !== 'undefined') {
+      const cat = MK8_CUPS_CATALOG.find(c => c.cup === g.cup_name);
+      if (cat && cat.tracks) {
+        g.tracks.sort((a, b) => {
+          const ia = cat.tracks.indexOf(a.track_name);
+          const ib = cat.tracks.indexOf(b.track_name);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+      }
+    }
+
+    // Compute Cup King (best avg points across tracks in this cup)
+    const aggList = Object.values(g.player_agg).map(pa => ({
+      ...pa,
+      avg_pts: pa.races > 0 ? +(pa.pts / pa.races).toFixed(1) : 0
+    }));
+    aggList.sort((a, b) => (b.avg_pts - a.avg_pts) || (b.races - a.races));
+    const cupKing = aggList[0] || null;
+
+    const cIcon = getCupIconUrl(g.cup_name);
+    const isCollapsed = !searchTerm && collapsedTrackCups.has(g.cup_name);
+    const safeCupKey = encodeURIComponent(g.cup_name);
+
+    htmlParts.push(`
+      <tr onclick="toggleTrackCupGroup(decodeURIComponent('${safeCupKey}'))" class="bg-slate-950/90 hover:bg-slate-900/90 cursor-pointer border-t border-slate-700/70 transition select-none">
+        <td colspan="6" class="py-2 px-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-[10px] text-slate-500 om-mono">${isCollapsed ? '▸' : '▾'}</span>
+              ${cIcon ? `<img src="${cIcon}" alt="${g.cup_name}" class="w-5 h-5 object-contain flex-shrink-0">` : ''}
+              <span class="font-black text-indigo-300 text-xs om-mono truncate">${g.cup_name}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700/80 text-[10px] text-slate-400 om-mono">${g.tracks.length} ${g.tracks.length === 1 ? 'pista' : 'pistas'} · ${g.total_races} carr.</span>
+            </div>
+            ${(!selectedPlayerId && cupKing) ? `
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-[10px] om-mono">
+                <span class="text-amber-300 font-bold">👑 ${cupKing.nickname}</span>
+                <span class="text-amber-400/90">${cupKing.avg_pts} pts/c</span>
+              </span>
+            ` : ''}
+          </div>
+        </td>
+      </tr>
+    `);
+
+    if (!isCollapsed) {
+      g.tracks.forEach(r => htmlParts.push(renderTrackRow(r, true)));
+    }
+  });
+
+  tbody.innerHTML = htmlParts.join('');
 }
 
 function openTrackDetail(trackName) {

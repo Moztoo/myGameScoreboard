@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.4.1] - 2026-12-08
+### 🏆 Dominio de Pistas Agrupado por Copa (TILE 06)
+- **Vista `Por Copa` por defecto en TILE 06** (con toggle `Por Copa | Lista`): agrupa automáticamente las pistas en el orden oficial de las 24 copas de Mario Kart 8 Deluxe.
+- **Cabeceras de Copa colapsables** mostrando emblema oficial, conteo de pistas/carreras y el **👑 Rey de la Copa** (mejor promedio de puntos acumulado en esa copa).
+
+---
+
 ## [1.4.0] - 2026-12-07
 ### 👑 Títulos Exclusivos Arrebatables y Sistema de Logros (19)
 - **8 Títulos Exclusivos Arrebatables (`GET /api/stats/titles`):** Badges únicos de **1 solo poseedor a la vez** que cambian de manos automáticamente cuando otro piloto supera la marca o gana la siguiente copa: *👑 Líder Supremo*, *⚡ El Más Rápido*, *🥊 Campeón Vigente*, *🔥 Racha Legendaria*, *🦅 Rey de la Remontada*, *🏰 Conquistador de Pistas*, *🛡️ Incombustible* y *🎭 El Más Fiel* (mostrando marca defendida y retador `#2`).

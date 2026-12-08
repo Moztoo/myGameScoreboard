@@ -16,7 +16,7 @@
     }
   </script>
   <!-- Local Critical CSS First -->
-  <link rel="stylesheet" href="static/css/styles.css?v=1.4.0">
+  <link rel="stylesheet" href="static/css/styles.css?v=1.4.1">
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Tailwind CSS CDN -->
@@ -62,7 +62,7 @@
           </button>
           <button type="button" onclick="openChangelogModal()" class="om-pill" title="Ver Registro de Cambios (Changelog)">
             <span>📋</span>
-            <span class="text-indigo-300 font-bold">v1.4.0</span>
+            <span class="text-indigo-300 font-bold">v1.4.1</span>
           </button>
 
           <nav class="hidden md:flex items-center gap-1 ml-1">
@@ -406,13 +406,17 @@
                 <div class="text-[10px] text-slate-400">Click en cualquier pista para ver el desglose de todos los pilotos</div>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <input type="text" id="dash-track-search" oninput="renderTrackAnalyticsTable()" placeholder="Buscar pista..." class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none om-mono w-36 sm:w-40">
+                <div class="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 text-[10px] om-mono">
+                  <button type="button" id="track-view-cup" onclick="switchTrackViewMode('cup')" class="px-2 py-0.5 rounded font-bold text-indigo-300 bg-slate-800 transition">Por Copa</button>
+                  <button type="button" id="track-view-flat" onclick="switchTrackViewMode('flat')" class="px-2 py-0.5 rounded font-medium text-slate-400 hover:text-white transition">Lista</button>
+                </div>
+                <input type="text" id="dash-track-search" oninput="renderTrackAnalyticsTable()" placeholder="Buscar pista o copa..." class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none om-mono w-36 sm:w-40">
                 <select id="dash-track-player-filter" onchange="renderTrackAnalyticsTable()" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:ring-1 focus:ring-indigo-500 focus:outline-none om-mono">
                   <option value="">Todos los Jugadores (Rey de la Pista)</option>
                 </select>
               </div>
             </div>
-            <div class="overflow-x-auto max-h-80 overflow-y-auto">
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
               <table class="w-full text-left text-xs text-slate-300">
                 <thead class="bg-slate-950/80 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800 sticky top-0 om-mono">
                   <tr>
@@ -1901,7 +1905,7 @@
   <!-- ===================================================================== -->
   <footer class="om-footer-bar">
     <div class="flex items-center gap-2 truncate">
-      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.4.0</span>
+      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.4.1</span>
       <span class="hidden sm:inline text-slate-500">•</span>
       <span id="om-footer-theme-badge" class="hidden sm:inline text-slate-400">Theme: Tokyo Night</span>
     </div>
@@ -1915,6 +1919,6 @@
   </footer>
 
   <!-- JavaScript Code: loaded with relative path supported by <base> -->
-  <script src="static/js/app.js?v=1.4.0"></script>
+  <script src="static/js/app.js?v=1.4.1"></script>
 </body>
 </html>
