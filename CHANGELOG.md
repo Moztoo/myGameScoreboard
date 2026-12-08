@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.4.2] - 2026-12-08
+### 🔍 Búsqueda Sin Acentos y Descarte Automático en Modo Aleatorio
+- **Búsqueda insensible a acentos (`normalizeSearchText`):** Todos los buscadores de pistas/copas (Selector de Pistas en Modo Captura, buscador de TILE 06 y Spotlight `⌘K`) ahora tratan igual `a`/`á`, `e`/`é`, `i`/`í`, `o`/`ó`, `u`/`ú` y `n`/`ñ`.
+- **Descarte automático de pistas en Modo Aleatorio:** Cuando una partida se juega con pistas en modo **`Aleatorio`**, las pistas ya registradas en otras carreras de esa partida se ocultan automáticamente del selector para acelerar la búsqueda (mostrando cuántas pistas ya salieron y cuántas siguen disponibles).
+
+---
+
 ## [1.4.1] - 2026-12-08
 ### 🏆 Dominio de Pistas Agrupado por Copa (TILE 06)
 - **Vista `Por Copa` por defecto en TILE 06** (con toggle `Por Copa | Lista`): agrupa automáticamente las pistas en el orden oficial de las 24 copas de Mario Kart 8 Deluxe.

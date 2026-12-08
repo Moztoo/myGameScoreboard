@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.4.1)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.4.2)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -259,11 +259,19 @@ function toggleOmarchySpotlight() {
   }
 }
 
+function normalizeSearchText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function renderOmarchySpotlightList(query = '') {
   const listEl = document.getElementById('om-spotlight-list');
   if (!listEl) return;
-  const q = (query || '').trim().toLowerCase();
-  const filtered = OMARCHY_SPOTLIGHT_COMMANDS.filter(c => !q || c.label.toLowerCase().includes(q) || c.tag.toLowerCase().includes(q));
+  const q = normalizeSearchText(query);
+  const filtered = OMARCHY_SPOTLIGHT_COMMANDS.filter(c => !q || normalizeSearchText(c.label).includes(q) || normalizeSearchText(c.tag).includes(q));
   if (filtered.length === 0) {
     listEl.innerHTML = `<div class="text-center py-4 text-slate-500">Sin comandos para "${query}"</div>`;
     return;
@@ -882,7 +890,7 @@ function renderTrackAnalyticsTable() {
   const searchInput = document.getElementById('dash-track-search');
   const colLeader = document.getElementById('dash-track-col-leader');
   const selectedPlayerId = filterSelect ? filterSelect.value : '';
-  const searchTerm = (searchInput ? searchInput.value : '').trim().toLowerCase();
+  const searchTerm = normalizeSearchText(searchInput ? searchInput.value : '');
 
   if (colLeader) {
     colLeader.textContent = selectedPlayerId ? 'Jugador' : 'Rey / Sufre';
@@ -923,8 +931,8 @@ function renderTrackAnalyticsTable() {
 
   if (searchTerm) {
     rowsData = rowsData.filter(r =>
-      (r.track_name || '').toLowerCase().includes(searchTerm) ||
-      (r.cup_name || '').toLowerCase().includes(searchTerm)
+      normalizeSearchText(r.track_name).includes(searchTerm) ||
+      normalizeSearchText(r.cup_name).includes(searchTerm)
     );
   }
 
@@ -3468,7 +3476,7 @@ function scrollToCupInSelector(cupAnchorId) {
 }
 
 function renderFullTrackSelectorBody(filterQuery = '') {
-  const q = (filterQuery || '').trim().toLowerCase();
+  const q = normalizeSearchText(filterQuery);
   const jumpStrip = document.getElementById('track-selector-cup-jump-strip');
   const bodyEl = document.getElementById('track-selector-all-cups-body');
   if (!bodyEl) return;
@@ -3476,9 +3484,25 @@ function renderFullTrackSelectorBody(filterQuery = '') {
   const curRace = captureState.races[captureState.currentRaceIdx] || {};
   const activeCupInConfig = currentRuleDraftValues['copa'] || '';
 
-  // Render quick-jump cup emblems bar
+  // In 'Aleatorio' track mode during race capture, exclude tracks already used in other races of this match
+  const rawTrackMode = (captureState.ruleValues && captureState.ruleValues.pistas) || currentRuleDraftValues['pistas'] || '';
+  const isRandomMode = trackSelectorModalMode === 'race' && normalizeSearchText(rawTrackMode) === 'aleatorio';
+  const usedTracksInOtherRaces = new Set();
+  if (isRandomMode) {
+    (captureState.races || []).forEach((r, idx) => {
+      if (idx !== captureState.currentRaceIdx && r && r.track_name) {
+        usedTracksInOtherRaces.add(r.track_name);
+      }
+    });
+  }
+
+  // Render quick-jump cup emblems bar (skip cups with 0 remaining tracks in random mode)
   if (jumpStrip) {
     jumpStrip.innerHTML = MK8_CUPS_CATALOG.map((c, cIdx) => {
+      if (isRandomMode) {
+        const hasRemaining = c.tracks.some(tName => !usedTracksInOtherRaces.has(tName));
+        if (!hasRemaining) return '';
+      }
       const cIcon = c.icon ? getApiUrl(c.icon) : '';
       const shortName = c.cup.replace(/^[^\s]+\s+Copa\s+/i, '');
       return `
@@ -3490,12 +3514,19 @@ function renderFullTrackSelectorBody(filterQuery = '') {
     }).join('');
   }
 
+  let totalAvailableInRandom = 0;
   const sectionsHtml = MK8_CUPS_CATALOG.map((c, cIdx) => {
-    // Filter tracks if search query is active
+    // Filter tracks: exclude already played in Aleatorio mode, and apply accent-insensitive search
+    const availableInCup = isRandomMode
+      ? c.tracks.filter(tName => !usedTracksInOtherRaces.has(tName))
+      : c.tracks;
+    totalAvailableInRandom += availableInCup.length;
+
     const matchingTracks = [];
     c.tracks.forEach((tName, tIdx) => {
+      if (isRandomMode && usedTracksInOtherRaces.has(tName)) return;
       const tIcon = c.trackIcons ? c.trackIcons[tIdx] : '';
-      if (!q || tName.toLowerCase().includes(q) || c.cup.toLowerCase().includes(q)) {
+      if (!q || normalizeSearchText(tName).includes(q) || normalizeSearchText(c.cup).includes(q)) {
         matchingTracks.push({ name: tName, icon: tIcon, num: tIdx + 1 });
       }
     });
@@ -3559,7 +3590,14 @@ function renderFullTrackSelectorBody(filterQuery = '') {
     `;
   }).filter(Boolean).join('');
 
-  bodyEl.innerHTML = sectionsHtml || `<div class="text-center py-10 text-slate-500 text-xs">No se encontraron pistas ni copas con "${filterQuery}".</div>`;
+  const randomBannerHtml = (isRandomMode && usedTracksInOtherRaces.size > 0)
+    ? `<div class="px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-[11px] text-indigo-200 flex items-center justify-between gap-2 om-mono">
+        <span>🎲 <strong>Modo Aleatorio:</strong> ${usedTracksInOtherRaces.size} ${usedTracksInOtherRaces.size === 1 ? 'pista ya corrida descartada' : 'pistas ya corridas descartadas'} en esta partida.</span>
+        <span class="text-indigo-300 font-bold flex-shrink-0">${totalAvailableInRandom} disp.</span>
+      </div>`
+    : '';
+
+  bodyEl.innerHTML = randomBannerHtml + (sectionsHtml || `<div class="text-center py-10 text-slate-500 text-xs">No se encontraron pistas ni copas con "${filterQuery}".</div>`);
 }
 
 function selectSingleTrackFromModal(cupName, trackName) {
