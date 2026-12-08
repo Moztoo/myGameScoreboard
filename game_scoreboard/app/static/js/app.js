@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.0)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.1)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -290,6 +290,7 @@ function isAnyModalOpen() {
     'modal-track-selector',
     'modal-character-selector',
     'modal-omarchy-spotlight',
+    'modal-cup-detail',
     'modal-player-profile',
     'modal-changelog',
     'modal-match',
@@ -423,6 +424,8 @@ function switchTab(tabId) {
 // -----------------------------------------------------------------------------
 let evolutionChartInstance = null;
 let playerProfileChartInstance = null;
+let cupDetailPosChartInstance = null;
+let cupDetailCumChartInstance = null;
 let currentChartMode = 'rating';
 let cachedTimelineData = null;
 
@@ -1170,9 +1173,9 @@ async function openPlayerProfile(playerId) {
       recEl.innerHTML = rec.map(m => {
         const posBadge = m.rank_position === 1 ? '🥇' : m.rank_position === 2 ? '🥈' : m.rank_position === 3 ? '🥉' : `${m.rank_position}º`;
         return `
-          <div class="flex items-center justify-between bg-slate-900/70 border border-slate-800/80 rounded-lg px-2.5 py-1.5 gap-2">
+          <div onclick="openCupDetail(${m.match_id})" class="flex items-center justify-between bg-slate-900/70 hover:bg-indigo-500/15 border border-slate-800/80 hover:border-indigo-500/40 rounded-lg px-2.5 py-1.5 gap-2 cursor-pointer transition group" title="Ver evolución carrera por carrera de esta copa">
             <div class="min-w-0">
-              <div class="font-semibold text-slate-200 truncate">${posBadge} <span class="text-slate-400 font-normal">de ${m.players_count}</span> · ${m.race_count} carr.</div>
+              <div class="font-semibold text-slate-200 group-hover:text-indigo-300 truncate transition">${posBadge} <span class="text-slate-400 font-normal">de ${m.players_count}</span> · ${m.race_count} carr.</div>
               <div class="text-[10px] text-slate-500 truncate">${m.date}${m.character ? ` · ${m.character}` : ''}</div>
             </div>
             <div class="text-right om-mono flex-shrink-0">
@@ -1201,6 +1204,275 @@ function closePlayerProfileModal() {
   }
 }
 
+async function openCupDetail(matchId) {
+  const modal = document.getElementById('modal-cup-detail');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  modal.classList.remove('hidden');
+
+  document.getElementById('cd-title').textContent = 'Cargando copa...';
+  document.getElementById('cd-subtitle').textContent = '';
+  document.getElementById('cd-standings-body').innerHTML = '<tr><td colspan="8" class="text-center py-6 text-slate-500">Cargando datos...</td></tr>';
+  document.getElementById('cd-no-races').classList.add('hidden');
+  document.getElementById('cd-charts-section').classList.add('hidden');
+
+  try {
+    const res = await fetch(getApiUrl(`/api/stats/match/${matchId}`));
+    if (!res.ok) throw new Error('Error al cargar el detalle de la copa');
+    const data = await res.json();
+    const m = data.match;
+    const standings = data.standings || [];
+    const races = data.races || [];
+    const leadChanges = data.lead_changes || [];
+
+    // Header
+    document.getElementById('cd-game-icon').textContent = m.game_icon || '🏎️';
+    document.getElementById('cd-title').textContent = `${m.session_title} · Partida #${m.match_number}`;
+    document.getElementById('cd-races-badge').textContent = `🏁 ${m.race_count} carreras`;
+    const clsBadge = document.getElementById('cd-class-badge');
+    if (m.class_mode) {
+      clsBadge.textContent = m.class_mode;
+      clsBadge.classList.remove('hidden');
+    } else {
+      clsBadge.classList.add('hidden');
+    }
+    const playedStr = m.played_at ? new Date(m.played_at).toLocaleString() : '';
+    document.getElementById('cd-subtitle').textContent = `${m.match_type}${m.is_practice ? ' · Práctica' : ' · Competitiva'}${playedStr ? ' · ' + playedStr : ''}`;
+
+    // Standings table
+    document.getElementById('cd-standings-body').innerHTML = standings.map(s => {
+      const medal = s.rank_position === 1 ? '🥇' : s.rank_position === 2 ? '🥈' : s.rank_position === 3 ? '🥉' : `#${s.rank_position}`;
+      const avatarHtml = s.avatar_url
+        ? `<img src="${getApiUrl(s.avatar_url)}" class="w-6 h-6 rounded-full object-cover border" style="border-color: ${s.color_hex}">`
+        : `<div class="w-6 h-6 rounded-full flex items-center justify-center font-bold text-white text-[10px]" style="background-color: ${s.color_hex}">${s.name.substring(0, 2).toUpperCase()}</div>`;
+      return `
+        <tr onclick="closeCupDetailModal(); openPlayerProfile(${s.player_id});" class="hover:bg-indigo-500/10 cursor-pointer transition">
+          <td class="py-2 px-3 text-center font-black text-slate-400">${medal}</td>
+          <td class="py-2 px-3">
+            <div class="flex items-center gap-2">
+              ${avatarHtml}
+              <span class="font-bold text-white">${s.nickname || s.name}</span>
+              ${s.character ? `<span class="text-[10px] text-slate-400">(${s.character})</span>` : ''}
+            </div>
+          </td>
+          <td class="py-2 px-3 text-right font-black text-amber-400 om-mono">${s.score}</td>
+          <td class="py-2 px-3 text-right font-bold text-sky-400 om-mono">${s.ppr.toFixed(2)}</td>
+          <td class="py-2 px-3 text-right text-slate-300 om-mono">${s.avg_position != null ? s.avg_position.toFixed(2) + 'º' : '—'}</td>
+          <td class="py-2 px-2 text-center font-bold text-emerald-400 om-mono">${s.first_places != null ? s.first_places : '—'}</td>
+          <td class="py-2 px-2 text-center text-slate-300 om-mono">${s.top3 != null ? s.top3 : '—'}</td>
+          <td class="py-2 px-3 text-right text-indigo-300 om-mono">${s.best_streak_1st != null ? s.best_streak_1st : '—'}</td>
+        </tr>
+      `;
+    }).join('');
+
+    // Destroy any previous chart instances
+    if (cupDetailPosChartInstance) { cupDetailPosChartInstance.destroy(); cupDetailPosChartInstance = null; }
+    if (cupDetailCumChartInstance) { cupDetailCumChartInstance.destroy(); cupDetailCumChartInstance = null; }
+
+    if (!races.length) {
+      document.getElementById('cd-no-races').classList.remove('hidden');
+      document.getElementById('cd-charts-section').classList.add('hidden');
+      return;
+    }
+
+    document.getElementById('cd-no-races').classList.add('hidden');
+    document.getElementById('cd-charts-section').classList.remove('hidden');
+
+    // Lead changes summary badges
+    const lcEl = document.getElementById('cd-lead-changes');
+    if (leadChanges.length > 1) {
+      lcEl.innerHTML = `<span class="text-slate-500">Cambios de líder (${leadChanges.length - 1}):</span>` +
+        leadChanges.slice(1, 6).map(lc =>
+          `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">C#${lc.race_number}: <strong class="text-indigo-300">${lc.leaders.join('/')}</strong></span>`
+        ).join('');
+    } else {
+      lcEl.innerHTML = `<span class="text-slate-500">Líder de punta a punta</span>`;
+    }
+
+    // Build Chart.js datasets
+    const palette = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899'];
+    const labels = races.map(r => `C${r.race_number}`);
+
+    const posDatasets = [];
+    const cumDatasets = [];
+
+    standings.forEach((p, idx) => {
+      const color = p.color_hex || palette[idx % palette.length];
+      const label = p.nickname || p.name;
+
+      const posSeries = races.map(r => {
+        const sc = (r.scores || []).find(x => x.player_id === p.player_id);
+        return sc ? sc.position : null;
+      });
+      const cumSeries = races.map(r => {
+        const sc = (r.scores || []).find(x => x.player_id === p.player_id);
+        return sc ? sc.cumulative_points : null;
+      });
+
+      posDatasets.push({
+        label,
+        data: posSeries,
+        borderColor: color,
+        backgroundColor: color + '22',
+        borderWidth: 2.2,
+        tension: 0.15,
+        fill: false,
+        pointRadius: races.length > 24 ? 2.5 : 4,
+        pointHoverRadius: 6,
+        spanGaps: true
+      });
+
+      cumDatasets.push({
+        label,
+        data: cumSeries,
+        borderColor: color,
+        backgroundColor: color + '18',
+        borderWidth: 2.8,
+        tension: 0.25,
+        fill: true,
+        pointRadius: races.length > 24 ? 1.5 : 3.5,
+        pointHoverRadius: 6,
+        spanGaps: true
+      });
+    });
+
+    if (typeof Chart !== 'undefined') {
+      // Chart 1: Position per Race (inverted Y: 1 at top, 12 at bottom)
+      const posCanvas = document.getElementById('cup-detail-pos-chart');
+      cupDetailPosChartInstance = new Chart(posCanvas.getContext('2d'), {
+        type: 'line',
+        data: { labels, datasets: posDatasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11, weight: 'bold' } } },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              borderColor: '#334155',
+              borderWidth: 1,
+              callbacks: {
+                title: items => {
+                  const r = races[items[0].dataIndex];
+                  return r ? `Carrera #${r.race_number} · ${r.track_name}${r.cup_name ? ` (${r.cup_name})` : ''}` : '';
+                },
+                label: ctx => {
+                  const r = races[ctx.dataIndex];
+                  const p = standings[ctx.datasetIndex];
+                  const sc = r && p ? (r.scores || []).find(x => x.player_id === p.player_id) : null;
+                  const ptsStr = sc ? ` (+${sc.points} pts)` : '';
+                  return ` ${ctx.dataset.label}: ${ctx.parsed.y}º lugar${ptsStr}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { color: '#1e293b' }, ticks: { color: '#64748b', font: { size: 10 } } },
+            y: {
+              reverse: true,
+              min: 1,
+              max: 12,
+              grid: { color: '#1e293b' },
+              ticks: {
+                stepSize: 1,
+                color: '#94a3b8',
+                font: { size: 10 },
+                callback: v => `${v}º`
+              },
+              title: { display: true, text: 'Lugar en Carrera', color: '#64748b', font: { size: 10 } }
+            }
+          }
+        }
+      });
+
+      // Chart 2: Cumulative Points per Race
+      const cumCanvas = document.getElementById('cup-detail-cum-chart');
+      cupDetailCumChartInstance = new Chart(cumCanvas.getContext('2d'), {
+        type: 'line',
+        data: { labels, datasets: cumDatasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11, weight: 'bold' } } },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              borderColor: '#334155',
+              borderWidth: 1,
+              callbacks: {
+                title: items => {
+                  const r = races[items[0].dataIndex];
+                  return r ? `Carrera #${r.race_number} · ${r.track_name}` : '';
+                },
+                label: ctx => {
+                  const r = races[ctx.dataIndex];
+                  const p = standings[ctx.datasetIndex];
+                  const sc = r && p ? (r.scores || []).find(x => x.player_id === p.player_id) : null;
+                  const deltaStr = sc ? ` (${sc.position}º, +${sc.points})` : '';
+                  return ` ${ctx.dataset.label}: ${ctx.parsed.y} pts${deltaStr}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { color: '#1e293b' }, ticks: { color: '#64748b', font: { size: 10 } } },
+            y: {
+              beginAtZero: true,
+              grid: { color: '#1e293b' },
+              ticks: { color: '#94a3b8', font: { size: 10 } },
+              title: { display: true, text: 'Puntaje Acumulado', color: '#64748b', font: { size: 10 } }
+            }
+          }
+        }
+      });
+    }
+
+    // Race-by-race list
+    document.getElementById('cd-races-list').innerHTML = races.map(r => {
+      const tIcon = typeof getTrackIconUrl === 'function' ? getTrackIconUrl(r.track_name) : null;
+      const badges = (r.scores || []).map(rs => {
+        const medal = rs.position === 1 ? '🥇' : rs.position === 2 ? '🥈' : rs.position === 3 ? '🥉' : `${rs.position}º`;
+        return `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] om-mono">
+            <span class="w-1.5 h-1.5 rounded-full" style="background-color: ${rs.color_hex}"></span>
+            <strong class="text-slate-200">${rs.nickname || rs.name}</strong>
+            <span class="text-indigo-300 font-bold">${medal}</span>
+            <span class="text-amber-400">(+${rs.points})</span>
+          </span>
+        `;
+      }).join('');
+      return `
+        <div class="p-2 rounded-lg bg-slate-900/70 border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            ${tIcon ? `<img src="${tIcon}" alt="${r.track_name}" class="w-10 h-6 rounded object-cover border border-slate-700 flex-shrink-0">` : ''}
+            <div class="min-w-0">
+              <span class="text-[11px] font-black text-sky-400 om-mono">C#${r.race_number}</span>
+              <span class="text-xs font-bold text-white ml-1 truncate">${r.track_name}</span>
+              ${r.cup_name ? `<span class="text-[10px] text-slate-500 ml-1">(${r.cup_name})</span>` : ''}
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1">${badges}</div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('Error loading cup detail:', err);
+    document.getElementById('cd-title').textContent = 'Error al cargar la copa';
+  }
+}
+
+function closeCupDetailModal() {
+  const modal = document.getElementById('modal-cup-detail');
+  if (modal) {
+    modal.style.display = 'none';
+    modal.classList.add('hidden');
+  }
+  if (cupDetailPosChartInstance) { cupDetailPosChartInstance.destroy(); cupDetailPosChartInstance = null; }
+  if (cupDetailCumChartInstance) { cupDetailCumChartInstance.destroy(); cupDetailCumChartInstance = null; }
+}
+
 function renderRecentMatches(matches) {
   const container = document.getElementById('recent-matches-list');
   if (!matches || matches.length === 0) {
@@ -1221,14 +1493,23 @@ function renderRecentMatches(matches) {
       </span>
     `).join('');
 
+    const raceBadge = m.race_count
+      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/30 om-mono">🏁 ${m.race_count}c</span>`
+      : '';
+    const evoBadge = m.has_races
+      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 om-mono">📈 Evolución</span>`
+      : '';
+
     return `
-      <div class="p-3.5 rounded-xl bg-slate-950/40 border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div onclick="openCupDetail(${m.id})" class="p-3.5 rounded-xl bg-slate-950/40 hover:bg-indigo-500/10 border border-slate-800/80 hover:border-indigo-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition group" title="Click para ver la evolución carrera por carrera">
         <div class="flex items-center gap-3">
           <span class="text-2xl">${m.game_icon || '🎮'}</span>
           <div>
-            <div class="flex items-center gap-2">
-              <span class="font-bold text-white text-sm">${m.game_name}</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-bold text-white group-hover:text-indigo-300 text-sm transition">${m.game_name}</span>
               ${practiceBadge}
+              ${raceBadge}
+              ${evoBadge}
               <span class="text-xs text-slate-500 font-mono">${m.match_type}</span>
             </div>
             <div class="text-[11px] text-slate-400">Sesión: <span class="text-slate-300">${m.session_title}</span> · ${new Date(m.played_at).toLocaleString()}</div>
@@ -1528,14 +1809,17 @@ function renderSessionDetail(s) {
         return `
           <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
-              <div class="flex items-center gap-2">
-                <span class="font-black text-indigo-400 text-sm">Partida #${m.match_number}</span>
+              <div onclick="openCupDetail(${m.id})" class="flex flex-wrap items-center gap-2 cursor-pointer group" title="Ver evolución de la copa carrera a carrera">
+                <span class="font-black text-indigo-400 group-hover:text-indigo-300 text-sm transition">Partida #${m.match_number}</span>
                 <span class="text-xs text-slate-300 font-semibold">(${m.match_type})</span>
                 ${m.race_count ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/30">🏁 ${m.race_count} carreras</span>` : ''}
                 ${practiceBadge}
               </div>
               <div class="flex items-center gap-1.5">
                 <span class="text-[11px] text-slate-500 mr-1">${new Date(m.played_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                <button onclick="openCupDetail(${m.id})" class="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition flex items-center gap-1" title="Ver gráficas de evolución de esta copa">
+                  <span>📊</span> Evolución
+                </button>
                 <button onclick="openEditMatchModal(${m.id})" class="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition flex items-center gap-1" title="Editar partida">
                   <span>✏️</span> Editar
                 </button>

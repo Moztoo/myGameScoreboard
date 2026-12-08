@@ -170,9 +170,10 @@ def get_recent_matches(limit: int = 10):
 
     cursor.execute("""
     SELECT 
-        m.id, m.match_number, m.match_type, m.is_practice, m.played_at,
+        m.id, m.match_number, m.match_type, m.rule_values_json, m.is_practice, m.played_at,
         s.id AS session_id, s.title AS session_title,
-        g.name AS game_name, g.icon AS game_icon
+        g.name AS game_name, g.icon AS game_icon,
+        (SELECT COUNT(*) FROM match_races mr WHERE mr.match_id = m.id) AS rec_races
     FROM matches m
     JOIN sessions s ON m.session_id = s.id
     JOIN games g ON s.game_id = g.id
@@ -184,6 +185,7 @@ def get_recent_matches(limit: int = 10):
     result = []
     for m in matches:
         match_id = m["id"]
+        race_count = get_match_race_count(m["rule_values_json"], m["match_type"], m["rec_races"])
         cursor.execute("""
         SELECT ms.score, ms.rank_position, p.name, p.nickname, p.avatar_url, p.color_hex
         FROM match_scores ms
@@ -201,6 +203,9 @@ def get_recent_matches(limit: int = 10):
             "game_icon": m["game_icon"],
             "match_number": m["match_number"],
             "match_type": m["match_type"],
+            "race_count": race_count,
+            "recorded_races_count": m["rec_races"] or 0,
+            "has_races": (m["rec_races"] or 0) > 0,
             "is_practice": bool(m["is_practice"]),
             "played_at": str(m["played_at"]),
             "scores": scores
@@ -709,4 +714,174 @@ def get_player_profile_stats(
         "rating_history": rating_history,
         "h2h_records": h2h_records,
         "recent_matches": list(reversed(player_matches[-12:])),
+    }
+
+
+@router.get("/match/{match_id}")
+def get_match_cup_detail(match_id: int):
+    """Return full cup evolution analytics for a match: standings, per-race positions, cumulative points, and lead changes."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+    SELECT
+        m.id, m.session_id, m.match_number, m.match_type, m.rule_values_json,
+        m.is_practice, m.notes, m.played_at,
+        s.title AS session_title, s.game_id,
+        g.name AS game_name, g.icon AS game_icon
+    FROM matches m
+    JOIN sessions s ON m.session_id = s.id
+    JOIN games g ON s.game_id = g.id
+    WHERE m.id = ?
+    """, (match_id,))
+    m = cursor.fetchone()
+    if not m:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Copa / partida no encontrada")
+
+    rules = json.loads(m["rule_values_json"] or "{}")
+
+    cursor.execute("""
+    SELECT ms.player_id, ms.score, ms.rank_position, ms.metrics_json,
+           p.name, p.nickname, p.avatar_url, p.color_hex
+    FROM match_scores ms
+    JOIN players p ON ms.player_id = p.id
+    WHERE ms.match_id = ?
+    ORDER BY ms.score DESC, ms.rank_position ASC
+    """, (match_id,))
+    score_rows = cursor.fetchall()
+
+    cursor.execute("""
+    SELECT id, race_number, cup_name, track_name, class_mode
+    FROM match_races
+    WHERE match_id = ?
+    ORDER BY race_number ASC, id ASC
+    """, (match_id,))
+    race_rows = cursor.fetchall()
+
+    race_count = get_match_race_count(rules, m["match_type"], len(race_rows))
+
+    # Build per-race evolution & per-player race aggregates
+    running_totals: Dict[int, float] = {}
+    player_race_stats: Dict[int, Dict[str, Any]] = {}
+    races_list = []
+    lead_changes = []
+    prev_leader_key = None
+
+    player_names = {r["player_id"]: (r["nickname"] or r["name"]) for r in score_rows}
+
+    for r_row in race_rows:
+        r_id = r_row["id"]
+        cursor.execute("""
+        SELECT mrs.player_id, mrs.position, mrs.points,
+               p.name, p.nickname, p.color_hex
+        FROM match_race_scores mrs
+        JOIN players p ON mrs.player_id = p.id
+        WHERE mrs.race_id = ?
+        ORDER BY mrs.position ASC
+        """, (r_id,))
+        rs_rows = cursor.fetchall()
+
+        r_scores = []
+        for rs in rs_rows:
+            pid = rs["player_id"]
+            pos = int(rs["position"])
+            pts = float(rs["points"])
+            running_totals[pid] = round(running_totals.get(pid, 0.0) + pts, 1)
+
+            if pid not in player_race_stats:
+                player_race_stats[pid] = {
+                    "races": 0, "pos_sum": 0, "first_places": 0, "top3": 0,
+                    "cur_streak": 0, "best_streak": 0,
+                }
+            prs = player_race_stats[pid]
+            prs["races"] += 1
+            prs["pos_sum"] += pos
+            if pos == 1:
+                prs["first_places"] += 1
+                prs["cur_streak"] += 1
+                if prs["cur_streak"] > prs["best_streak"]:
+                    prs["best_streak"] = prs["cur_streak"]
+            else:
+                prs["cur_streak"] = 0
+            if pos <= 3:
+                prs["top3"] += 1
+
+            r_scores.append({
+                "player_id": pid,
+                "name": rs["name"],
+                "nickname": rs["nickname"] or rs["name"],
+                "color_hex": rs["color_hex"] or "#6366f1",
+                "position": pos,
+                "points": pts,
+                "cumulative_points": running_totals[pid],
+            })
+
+        if running_totals:
+            max_pts = max(running_totals.values())
+            leaders = sorted(pid for pid, val in running_totals.items() if val == max_pts)
+            leader_key = tuple(leaders)
+            if leader_key != prev_leader_key:
+                lead_changes.append({
+                    "race_number": r_row["race_number"],
+                    "track_name": r_row["track_name"],
+                    "leaders": [player_names.get(pid, f"P{pid}") for pid in leaders],
+                    "points": max_pts,
+                })
+                prev_leader_key = leader_key
+
+        races_list.append({
+            "id": r_id,
+            "race_number": r_row["race_number"],
+            "cup_name": r_row["cup_name"] or "",
+            "track_name": r_row["track_name"],
+            "class_mode": r_row["class_mode"] or rules.get("clase", ""),
+            "scores": r_scores,
+        })
+
+    standings = []
+    for idx, sc in enumerate(score_rows, start=1):
+        pid = sc["player_id"]
+        metrics = json.loads(sc["metrics_json"] or "{}")
+        prs = player_race_stats.get(pid)
+        avg_pos = round(prs["pos_sum"] / prs["races"], 2) if (prs and prs["races"] > 0) else None
+        standings.append({
+            "player_id": pid,
+            "name": sc["name"],
+            "nickname": sc["nickname"] or "",
+            "avatar_url": sc["avatar_url"],
+            "color_hex": sc["color_hex"] or "#3b82f6",
+            "rank_position": idx,
+            "score": round(float(sc["score"]), 1),
+            "ppr": round(float(sc["score"]) / max(1, race_count), 2),
+            "character": metrics.get("character") or "",
+            "first_places": prs["first_places"] if prs else None,
+            "top3": prs["top3"] if prs else None,
+            "avg_position": avg_pos,
+            "best_streak_1st": prs["best_streak"] if prs else None,
+        })
+
+    conn.close()
+    return {
+        "match": {
+            "id": m["id"],
+            "session_id": m["session_id"],
+            "session_title": m["session_title"],
+            "game_id": m["game_id"],
+            "game_name": m["game_name"],
+            "game_icon": m["game_icon"],
+            "match_number": m["match_number"],
+            "match_type": m["match_type"],
+            "rule_values": rules,
+            "class_mode": rules.get("clase", ""),
+            "race_count": race_count,
+            "recorded_races_count": len(races_list),
+            "has_races": len(races_list) > 0,
+            "is_practice": bool(m["is_practice"]),
+            "notes": m["notes"] or "",
+            "played_at": str(m["played_at"] or ""),
+        },
+        "standings": standings,
+        "races": races_list,
+        "lead_changes": lead_changes,
     }

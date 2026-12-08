@@ -2,6 +2,16 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.3.1] - 2026-12-07
+### 📊 Detalle y Evolución de Copas Carrera a Carrera
+- **Modal de Evolución de Copa (`GET /api/stats/match/{match_id}`):** Al dar click en cualquier copa (desde *Partidas Recientes* en el Dashboard, *Últimas Copas* en el Perfil de Piloto o desde *Sesiones → 📊 Evolución*) se abre un análisis interactivo con:
+  - **Tabla resumen de la copa:** Puntos, PPR, posición promedio, 1º lugares, Top 3 y mejor racha de 1º lugar.
+  - **Gráfica de Lugar por Carrera:** Eje Y invertido (`1º` arriba a `12º` abajo) con pista y copa en el tooltip.
+  - **Gráfica de Puntaje Acumulado:** Evolución carrera a carrera con indicador de cambios de líder.
+  - **Desglose carrera por carrera** con miniatura de cada pista y resultados.
+
+---
+
 ## [1.3.0] - 2026-12-07
 ### 🏅 Nuevo Leaderboard Rating, Perfil de Piloto y Página +Info
 - **Leaderboard Rating Normalizado (0–100):** Reemplaza el ranking por volumen acumulado con una métrica justa que combina **Velocidad en Pista (55% · PPR/15)**, **Skill vs Rivales (35% · Skill Elo)** y **Victorias Ponderadas por duración de copa (10% · √carreras)**, con regla de calificación (`≥3 copas` y `≥30 carreras`).

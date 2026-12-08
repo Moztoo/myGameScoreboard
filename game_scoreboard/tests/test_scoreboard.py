@@ -545,8 +545,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.3.0"
-    assert "1.3.0" in cl_data["changelog"]
+    assert cl_data["version"] == "1.3.1"
+    assert "1.3.1" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -626,3 +626,72 @@ def test_leaderboard_rating_normalization_timeline_and_player_profile():
     assert len(prof["recent_matches"]) == 3
     bd = prof["rating_breakdown"]
     assert abs((bd["speed_pts"] + bd["skill_pts"] + bd["wins_pts"]) - prof["player"]["rating"]) <= 0.2
+
+
+def test_match_cup_detail_evolution():
+    """Verify /api/stats/match/{match_id} returns race-by-race positions, cumulative points, standings stats, and lead changes."""
+    p1 = client.post("/api/players", json={"name": "Mozto", "nickname": "Mozto", "color_hex": "#ef4444"}).json()
+    p2 = client.post("/api/players", json={"name": "Ray", "nickname": "Ray", "color_hex": "#3b82f6"}).json()
+
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_kart_8",
+        "title": "Copa Evolución",
+        "player_ids": [p1["id"], p2["id"]]
+    }).json()
+    sid = sess["id"]
+
+    # 3 races where Ray leads R1, Mozto takes lead in R2 and holds R3
+    races = [
+        {"race_number": 1, "cup_name": "🍄 Copa Champiñón", "track_name": "Estadio Mario Kart", "class_mode": "Carrera espejo", "scores": [
+            {"player_id": p2["id"], "position": 1, "points": 15},
+            {"player_id": p1["id"], "position": 3, "points": 10},
+        ]},
+        {"race_number": 2, "cup_name": "🍄 Copa Champiñón", "track_name": "Parque Acuático", "class_mode": "Carrera espejo", "scores": [
+            {"player_id": p1["id"], "position": 1, "points": 15},
+            {"player_id": p2["id"], "position": 4, "points": 9},
+        ]},
+        {"race_number": 3, "cup_name": "🍄 Copa Champiñón", "track_name": "Barranco Goloso", "class_mode": "Carrera espejo", "scores": [
+            {"player_id": p1["id"], "position": 1, "points": 15},
+            {"player_id": p2["id"], "position": 2, "points": 12},
+        ]},
+    ]
+    res = client.post(f"/api/sessions/{sid}/matches", json={
+        "match_type": "Torneo / Copa Completa",
+        "rule_values": {"clase": "Carrera espejo", "carreras": "3 carreras"},
+        "is_practice": False,
+        "scores": [
+            {"player_id": p1["id"], "score": 0, "rank_position": 1, "metrics": {"character": "Shy Guy"}},
+            {"player_id": p2["id"], "score": 0, "rank_position": 2, "metrics": {"character": "Peach"}},
+        ],
+        "races": races,
+    })
+    assert res.status_code == 200
+    match_id = res.json()["matches"][0]["id"]
+
+    detail_res = client.get(f"/api/stats/match/{match_id}")
+    assert detail_res.status_code == 200
+    d = detail_res.json()
+
+    assert d["match"]["id"] == match_id
+    assert d["match"]["has_races"] is True
+    assert d["match"]["recorded_races_count"] == 3
+    assert len(d["races"]) == 3
+    assert len(d["standings"]) == 2
+
+    # Mozto finished 1st with 40 pts (10+15+15), 2 first places, streak 2
+    s_mozto = d["standings"][0]
+    assert s_mozto["player_id"] == p1["id"]
+    assert s_mozto["score"] == 40.0
+    assert s_mozto["first_places"] == 2
+    assert s_mozto["best_streak_1st"] == 2
+
+    # Lead changed from Ray (R1: 15 vs 10) to Mozto (R2: 25 vs 24)
+    assert len(d["lead_changes"]) == 2
+    assert d["lead_changes"][0]["race_number"] == 1
+    assert d["lead_changes"][1]["race_number"] == 2
+    assert "Mozto" in d["lead_changes"][1]["leaders"]
+
+    # Check recent_matches exposes has_races flag
+    rm = client.get("/api/stats/recent_matches?limit=5").json()
+    assert rm[0]["id"] == match_id
+    assert rm[0]["has_races"] is True
