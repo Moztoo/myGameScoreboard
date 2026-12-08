@@ -398,15 +398,20 @@ def get_tracks_and_classes_stats(game_id: Optional[str] = None, include_practice
     track_query = """
     SELECT
         mr.id AS race_id,
+        mr.match_id,
+        mr.race_number,
         mr.cup_name,
         mr.track_name,
         mr.class_mode,
         m.rule_values_json,
+        m.played_at,
+        s.title AS session_title,
         mrs.player_id,
         mrs.position,
         mrs.points,
         p.name AS player_name,
         p.nickname AS player_nickname,
+        p.avatar_url,
         p.color_hex
     FROM match_race_scores mrs
     JOIN match_races mr ON mrs.race_id = mr.id
@@ -421,6 +426,7 @@ def get_tracks_and_classes_stats(game_id: Optional[str] = None, include_practice
     if game_id:
         track_query += " AND s.game_id = ?"
         t_params.append(game_id)
+    track_query += " ORDER BY m.played_at DESC, mr.id DESC, mrs.position ASC"
 
     cursor.execute(track_query, t_params)
     race_score_rows = cursor.fetchall()
@@ -433,12 +439,33 @@ def get_tracks_and_classes_stats(game_id: Optional[str] = None, include_practice
                 "track_name": t_name,
                 "cup_name": row["cup_name"] or "",
                 "race_ids": set(),
+                "races_by_id": {},
                 "players": {}
             }
         t_entry = tracks_map[t_name]
         if row["cup_name"] and not t_entry["cup_name"]:
             t_entry["cup_name"] = row["cup_name"]
-        t_entry["race_ids"].add(row["race_id"])
+        rid = row["race_id"]
+        t_entry["race_ids"].add(rid)
+
+        if rid not in t_entry["races_by_id"]:
+            rules = json.loads(row["rule_values_json"] or "{}")
+            t_entry["races_by_id"][rid] = {
+                "race_id": rid,
+                "match_id": row["match_id"],
+                "race_number": row["race_number"],
+                "session_title": row["session_title"],
+                "date": str(row["played_at"] or "")[:10],
+                "class_mode": row["class_mode"] or rules.get("clase", ""),
+                "scores": []
+            }
+        t_entry["races_by_id"][rid]["scores"].append({
+            "player_id": row["player_id"],
+            "nickname": row["player_nickname"] or row["player_name"],
+            "color_hex": row["color_hex"] or "#6366f1",
+            "position": int(row["position"]),
+            "points": float(row["points"]),
+        })
 
         pid = row["player_id"]
         if pid not in t_entry["players"]:
@@ -446,47 +473,67 @@ def get_tracks_and_classes_stats(game_id: Optional[str] = None, include_practice
                 "player_id": pid,
                 "name": row["player_name"],
                 "nickname": row["player_nickname"] or row["player_name"],
+                "avatar_url": row["avatar_url"],
                 "color_hex": row["color_hex"] or "#6366f1",
                 "races": 0,
                 "wins": 0,
                 "podiums": 0,
                 "pos_sum": 0,
+                "best_position": 99,
+                "worst_position": 0,
                 "points_sum": 0.0
             }
         p_stat = t_entry["players"][pid]
+        pos_int = int(row["position"])
         p_stat["races"] += 1
-        p_stat["pos_sum"] += row["position"]
+        p_stat["pos_sum"] += pos_int
         p_stat["points_sum"] = round(p_stat["points_sum"] + row["points"], 1)
-        if row["position"] == 1:
+        if pos_int < p_stat["best_position"]:
+            p_stat["best_position"] = pos_int
+        if pos_int > p_stat["worst_position"]:
+            p_stat["worst_position"] = pos_int
+        if pos_int == 1:
             p_stat["wins"] += 1
-        if row["position"] <= 3:
+        if pos_int <= 3:
             p_stat["podiums"] += 1
 
     track_stats = []
     for t_name, t_data in tracks_map.items():
         players_list = []
         for pid, ps in t_data["players"].items():
-            avg_pos = round(ps["pos_sum"] / ps["races"], 2) if ps["races"] > 0 else 0
-            avg_pts = round(ps["points_sum"] / ps["races"], 1) if ps["races"] > 0 else 0
+            races_cnt = ps["races"]
+            avg_pos = round(ps["pos_sum"] / races_cnt, 2) if races_cnt > 0 else 0
+            avg_pts = round(ps["points_sum"] / races_cnt, 1) if races_cnt > 0 else 0
+            win_rate = round(ps["wins"] / races_cnt * 100.0, 1) if races_cnt > 0 else 0.0
+            podium_rate = round(ps["podiums"] / races_cnt * 100.0, 1) if races_cnt > 0 else 0.0
             players_list.append({
                 "player_id": pid,
                 "name": ps["name"],
                 "nickname": ps["nickname"],
+                "avatar_url": ps["avatar_url"],
                 "color_hex": ps["color_hex"],
-                "races": ps["races"],
+                "races": races_cnt,
                 "wins": ps["wins"],
+                "win_rate": win_rate,
                 "podiums": ps["podiums"],
+                "podium_rate": podium_rate,
                 "avg_position": avg_pos,
+                "best_position": ps["best_position"] if ps["best_position"] < 99 else None,
+                "worst_position": ps["worst_position"] if ps["worst_position"] > 0 else None,
                 "avg_points": avg_pts,
                 "total_points": ps["points_sum"]
             })
-        players_list.sort(key=lambda x: (-x["wins"], x["avg_position"], -x["avg_points"]))
+        players_list.sort(key=lambda x: (-x["avg_points"], x["avg_position"], -x["wins"]))
+        worst_player = players_list[-1] if len(players_list) >= 2 else None
+        races_history = list(t_data["races_by_id"].values())[:15]
         track_stats.append({
             "track_name": t_name,
             "cup_name": t_data["cup_name"],
             "times_played": len(t_data["race_ids"]),
             "best_player": players_list[0] if players_list else None,
-            "players": players_list
+            "worst_player": worst_player,
+            "players": players_list,
+            "races_history": races_history,
         })
     track_stats.sort(key=lambda x: (-x["times_played"], x["track_name"]))
 

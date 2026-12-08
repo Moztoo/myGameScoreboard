@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.1)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.3.2)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -290,6 +290,7 @@ function isAnyModalOpen() {
     'modal-track-selector',
     'modal-character-selector',
     'modal-omarchy-spotlight',
+    'modal-track-detail',
     'modal-cup-detail',
     'modal-player-profile',
     'modal-changelog',
@@ -426,6 +427,7 @@ let evolutionChartInstance = null;
 let playerProfileChartInstance = null;
 let cupDetailPosChartInstance = null;
 let cupDetailCumChartInstance = null;
+let trackDetailChartInstance = null;
 let currentChartMode = 'rating';
 let cachedTimelineData = null;
 
@@ -834,7 +836,14 @@ function renderTrackAnalyticsTable() {
   if (!tbody) return;
   const trackStats = (cachedTrackAnalyticsData && cachedTrackAnalyticsData.track_stats) || [];
   const filterSelect = document.getElementById('dash-track-player-filter');
+  const searchInput = document.getElementById('dash-track-search');
+  const colLeader = document.getElementById('dash-track-col-leader');
   const selectedPlayerId = filterSelect ? filterSelect.value : '';
+  const searchTerm = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+  if (colLeader) {
+    colLeader.textContent = selectedPlayerId ? 'Jugador' : 'Rey / Sufre';
+  }
 
   if (trackStats.length === 0) {
     tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-500 text-xs">Registra carreras en Modo Captura para ver estadísticas por pista y copa.</td></tr>`;
@@ -851,39 +860,53 @@ function renderTrackAnalyticsTable() {
           track_name: t.track_name,
           cup_name: t.cup_name,
           times_played: pEntry.races,
-          player: pEntry
+          player: pEntry,
+          worst: null
         });
       }
     });
-    rowsData.sort((a, b) => (a.player.avg_position - b.player.avg_position) || (b.player.wins - a.player.wins));
+    rowsData.sort((a, b) => (b.player.avg_points - a.player.avg_points) || (a.player.avg_position - b.player.avg_position));
   } else {
     rowsData = trackStats.map(t => ({
       track_name: t.track_name,
       cup_name: t.cup_name,
       times_played: t.times_played,
-      player: t.best_player
+      player: t.best_player,
+      worst: t.worst_player || null
     }));
   }
 
+  if (searchTerm) {
+    rowsData = rowsData.filter(r =>
+      (r.track_name || '').toLowerCase().includes(searchTerm) ||
+      (r.cup_name || '').toLowerCase().includes(searchTerm)
+    );
+  }
+
   if (rowsData.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-500 text-xs">Sin carreras registradas para este jugador.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-500 text-xs">Sin pistas encontradas con los filtros seleccionados.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = rowsData.map(r => {
     const p = r.player;
+    const w = r.worst;
     const playerBadge = p
-      ? `<span class="inline-flex items-center gap-1.5 font-bold text-white"><span class="w-2 h-2 rounded-full" style="background-color: ${p.color_hex}"></span>${p.nickname || p.name}</span>`
+      ? `<div>
+          <span class="inline-flex items-center gap-1.5 font-bold text-white"><span class="w-2 h-2 rounded-full" style="background-color: ${p.color_hex}"></span>${p.nickname || p.name}</span>
+          ${(!selectedPlayerId && w && w.player_id !== p.player_id) ? `<div class="text-[10px] text-rose-400/90 om-mono mt-0.5">💀 ${w.nickname || w.name} (${w.avg_points} pts)</div>` : ''}
+        </div>`
       : '-';
     const tIcon = getTrackIconUrl(r.track_name);
     const cIcon = getCupIconUrl(r.cup_name);
+    const safeTrackArg = encodeURIComponent(r.track_name);
     return `
-      <tr class="hover:bg-slate-800/40 transition">
+      <tr onclick="openTrackDetail(decodeURIComponent('${safeTrackArg}'))" class="hover:bg-indigo-500/10 cursor-pointer transition group" title="Click para ver el desglose completo de ${r.track_name}">
         <td class="py-2 px-3">
           <div class="flex items-center gap-2.5">
             ${tIcon ? `<img src="${tIcon}" alt="${r.track_name}" class="w-12 h-8 rounded-lg object-cover border border-slate-700 flex-shrink-0">` : ''}
             <div>
-              <div class="font-bold text-white text-xs">${r.track_name}</div>
+              <div class="font-bold text-white group-hover:text-indigo-300 text-xs transition">${r.track_name}</div>
               ${r.cup_name ? `<div class="text-[10px] text-slate-400 flex items-center gap-1">${cIcon ? `<img src="${cIcon}" class="w-3.5 h-3.5 object-contain">` : ''}${r.cup_name}</div>` : ''}
             </div>
           </div>
@@ -896,6 +919,166 @@ function renderTrackAnalyticsTable() {
       </tr>
     `;
   }).join('');
+}
+
+function openTrackDetail(trackName) {
+  const modal = document.getElementById('modal-track-detail');
+  if (!modal) return;
+  const trackStats = (cachedTrackAnalyticsData && cachedTrackAnalyticsData.track_stats) || [];
+  const t = trackStats.find(item => item.track_name === trackName);
+  if (!t) return;
+
+  modal.style.display = 'flex';
+  modal.classList.remove('hidden');
+
+  const tIcon = getTrackIconUrl(t.track_name);
+  const cIcon = getCupIconUrl(t.cup_name);
+  document.getElementById('td-track-img-wrap').innerHTML = tIcon
+    ? `<img src="${tIcon}" alt="${t.track_name}" class="w-20 h-12 rounded-xl object-cover border border-slate-700 shadow-md">`
+    : `<div class="w-12 h-12 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-2xl">🗺️</div>`;
+
+  document.getElementById('td-track-name').textContent = t.track_name;
+  document.getElementById('td-cup-subtitle').innerHTML = t.cup_name
+    ? `${cIcon ? `<img src="${cIcon}" class="w-4 h-4 object-contain">` : ''}<span>${t.cup_name}</span>`
+    : '<span>Pista registrada</span>';
+
+  const players = t.players || [];
+  const king = t.best_player || players[0] || null;
+  const worst = t.worst_player || (players.length >= 2 ? players[players.length - 1] : null);
+
+  document.getElementById('td-king-name').textContent = king ? (king.nickname || king.name) : '-';
+  document.getElementById('td-king-detail').textContent = king
+    ? `${king.avg_points} pts/c · ${king.avg_position}º prom · ${king.wins} vic (${king.win_rate ?? 0}%)`
+    : '-';
+
+  document.getElementById('td-worst-name').textContent = worst ? (worst.nickname || worst.name) : '—';
+  document.getElementById('td-worst-detail').textContent = worst
+    ? `${worst.avg_points} pts/c · ${worst.avg_position}º prom · ${worst.wins} vic`
+    : 'Se requieren ≥2 pilotos';
+
+  document.getElementById('td-times-played').textContent = `${t.times_played} ${t.times_played === 1 ? 'carrera' : 'carreras'}`;
+  document.getElementById('td-players-count').textContent = `${players.length} pilotos con registro`;
+
+  // Horizontal Bar Chart: Avg Points per Player
+  if (trackDetailChartInstance) {
+    trackDetailChartInstance.destroy();
+    trackDetailChartInstance = null;
+  }
+  const canvas = document.getElementById('track-detail-chart');
+  if (canvas && typeof Chart !== 'undefined' && players.length > 0) {
+    trackDetailChartInstance = new Chart(canvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: players.map(p => p.nickname || p.name),
+        datasets: [{
+          label: 'Pts Promedio',
+          data: players.map(p => p.avg_points),
+          backgroundColor: players.map(p => (p.color_hex || '#6366f1') + 'cc'),
+          borderColor: players.map(p => p.color_hex || '#6366f1'),
+          borderWidth: 1.5,
+          borderRadius: 6
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#0f172a',
+            borderColor: '#334155',
+            borderWidth: 1,
+            callbacks: {
+              label: ctx => {
+                const p = players[ctx.dataIndex];
+                return ` ${p.avg_points} pts/c · Pos. prom: ${p.avg_position}º · ${p.wins}/${p.races} victorias`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            min: 0,
+            max: 15,
+            grid: { color: '#1e293b' },
+            ticks: { color: '#94a3b8', font: { size: 10 } }
+          },
+          y: {
+            grid: { display: false },
+            ticks: { color: '#e2e8f0', font: { size: 11, weight: 'bold' } }
+          }
+        }
+      }
+    });
+  }
+
+  // Full Players Table
+  document.getElementById('td-players-body').innerHTML = players.map((p, idx) => {
+    const rankBadge = idx === 0 ? '👑' : (players.length >= 2 && idx === players.length - 1 ? '💀' : `#${idx + 1}`);
+    const avatarHtml = p.avatar_url
+      ? `<img src="${getApiUrl(p.avatar_url)}" class="w-6 h-6 rounded-full object-cover border" style="border-color: ${p.color_hex}">`
+      : `<div class="w-6 h-6 rounded-full flex items-center justify-center font-bold text-white text-[10px]" style="background-color: ${p.color_hex}">${p.name.substring(0, 2).toUpperCase()}</div>`;
+    const bestWorst = (p.best_position != null && p.worst_position != null)
+      ? `<span class="text-emerald-400">${p.best_position}º</span> / <span class="text-rose-400">${p.worst_position}º</span>`
+      : '—';
+    return `
+      <tr onclick="closeTrackDetailModal(); openPlayerProfile(${p.player_id});" class="hover:bg-indigo-500/10 cursor-pointer transition">
+        <td class="py-2 px-3 text-center font-black text-slate-400">${rankBadge}</td>
+        <td class="py-2 px-3">
+          <div class="flex items-center gap-2">
+            ${avatarHtml}
+            <span class="font-bold text-white">${p.nickname || p.name}</span>
+          </div>
+        </td>
+        <td class="py-2 px-2 text-center font-mono text-slate-300">${p.races}</td>
+        <td class="py-2 px-2 text-center font-mono text-emerald-400 font-bold">${p.wins} <span class="text-[10px] text-slate-400 font-normal">(${p.win_rate ?? 0}%)</span></td>
+        <td class="py-2 px-2 text-center font-mono text-slate-300">${p.podiums}</td>
+        <td class="py-2 px-2 text-center font-mono text-sky-300 font-semibold">${p.avg_position}º</td>
+        <td class="py-2 px-2 text-center font-mono text-[11px]">${bestWorst}</td>
+        <td class="py-2 px-3 text-right font-black text-amber-400 om-mono">${p.avg_points}</td>
+      </tr>
+    `;
+  }).join('');
+
+  // Races History on this Track
+  const histEl = document.getElementById('td-history-list');
+  const hist = t.races_history || [];
+  if (hist.length === 0) {
+    histEl.innerHTML = '<div class="text-slate-500 text-xs text-center py-3">Sin historial detallado disponible.</div>';
+  } else {
+    histEl.innerHTML = hist.map(h => {
+      const badges = (h.scores || []).map(sc => {
+        const medal = sc.position === 1 ? '🥇' : sc.position === 2 ? '🥈' : sc.position === 3 ? '🥉' : `${sc.position}º`;
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] om-mono">
+          <span class="w-1.5 h-1.5 rounded-full" style="background-color: ${sc.color_hex}"></span>
+          <strong class="text-slate-200">${sc.nickname}</strong>
+          <span class="text-indigo-300 font-bold">${medal}</span>
+        </span>`;
+      }).join('');
+      return `
+        <div onclick="closeTrackDetailModal(); openCupDetail(${h.match_id});" class="p-2 rounded-lg bg-slate-900/70 hover:bg-indigo-500/15 border border-slate-800/80 hover:border-indigo-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white truncate">${h.session_title} <span class="text-sky-400 om-mono text-[10px]">· C#${h.race_number}</span></div>
+            <div class="text-[10px] text-slate-500 om-mono">${h.date}${h.class_mode ? ` · ${h.class_mode}` : ''}</div>
+          </div>
+          <div class="flex flex-wrap gap-1">${badges}</div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
+function closeTrackDetailModal() {
+  const modal = document.getElementById('modal-track-detail');
+  if (modal) {
+    modal.style.display = 'none';
+    modal.classList.add('hidden');
+  }
+  if (trackDetailChartInstance) {
+    trackDetailChartInstance.destroy();
+    trackDetailChartInstance = null;
+  }
 }
 
 function renderPodium(leaderboard) {

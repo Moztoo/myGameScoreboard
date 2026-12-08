@@ -538,15 +538,20 @@ def test_capture_mode_races_burndown_and_track_analytics():
     assert "track_stats" in trk_data
     assert "class_stats" in trk_data
     assert len(trk_data["track_stats"]) >= 4
-    assert any(t["track_name"] == "Estadio Mario Kart" for t in trk_data["track_stats"])
+    estadio = next(t for t in trk_data["track_stats"] if t["track_name"] == "Estadio Mario Kart")
+    assert estadio["best_player"] is not None
+    assert estadio["worst_player"] is not None
+    assert estadio["best_player"]["best_position"] == 1
+    assert estadio["worst_player"]["worst_position"] == 2
+    assert len(estadio["races_history"]) >= 1
     assert any(c["class_mode"] == "150cc" for c in trk_data["class_stats"])
 
     # 5. Verify /api/changelog and Mario Kart 8 Deluxe local icons (characters, cups, tracks)
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.3.1"
-    assert "1.3.1" in cl_data["changelog"]
+    assert cl_data["version"] == "1.3.2"
+    assert "1.3.2" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200

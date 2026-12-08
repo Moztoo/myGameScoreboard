@@ -2,6 +2,17 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.3.2] - 2026-12-07
+### 🗺️ Desglose Completo por Pista (TILE 06)
+- **Buscador rápido y vista Rey vs Sufre en TILE 06:** Filtra pistas/copas al instante y muestra al Rey de la Pista junto a quien peor promedia (`💀 Sufre`).
+- **Modal de Desglose por Pista (`#modal-track-detail`):** Al hacer click en cualquier pista se muestra:
+  - **Tarjetas destacadas:** `👑 Rey de la Pista`, `💀 Quien Más Sufre` y `🏁 Veces Corrida`.
+  - **Gráfica horizontal comparativa (Chart.js):** Puntos promedio (`0–15`) de todos los pilotos en esa pista.
+  - **Tabla completa por piloto:** Carreras, `1º (Win%)`, `Top 3`, posición promedio, `Mejor / Peor` lugar y puntos promedio.
+  - **Historial de carreras en esa pista** con enlace directo a la evolución de cada copa.
+
+---
+
 ## [1.3.1] - 2026-12-07
 ### 📊 Detalle y Evolución de Copas Carrera a Carrera
 - **Modal de Evolución de Copa (`GET /api/stats/match/{match_id}`):** Al dar click en cualquier copa (desde *Partidas Recientes* en el Dashboard, *Últimas Copas* en el Perfil de Piloto o desde *Sesiones → 📊 Evolución*) se abre un análisis interactivo con:
