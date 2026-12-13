@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.5.2] - 2026-12-13
+### 🛠️ Fix de Generación de Gráficas en Contenedor Docker (Pillow + Fuentes)
+- **Dependencia `pillow>=10.4.0` añadida a `requirements.txt`:** Soluciona la ausencia de `PIL` en el contenedor Alpine de Home Assistant que impedía generar e incrustar las gráficas PNG de los correos.
+- **Fuentes TrueType (`ttf-dejavu`) y librerías gráficas en `Dockerfile`:** Se añadieron `jpeg`, `zlib`, `freetype` y `ttf-dejavu` para renderizar gráficas nítidas con tipografía clara dentro de los correos.
+
+---
+
 ## [1.5.1] - 2026-12-13
 ### 📈 Gráfica de Lugares vs Carreras Directo en Cada Partida del Correo
 - **Reemplazo de lista de chips de carreras por gráfica:** Dentro de cada tarjeta de partida en el correo de sesión, se reemplazó la lista extensa de chips (`C1..C48`) por la gráfica embebida de **Lugares vs Carreras** de esa partida.

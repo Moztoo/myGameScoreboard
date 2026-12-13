@@ -9,7 +9,11 @@ WORKDIR /app
 RUN apk add --no-cache \
     sqlite \
     curl \
-    tzdata
+    tzdata \
+    jpeg \
+    zlib \
+    freetype \
+    ttf-dejavu
 
 COPY requirements.txt /app/
 RUN pip3 install --no-cache-dir -r requirements.txt
