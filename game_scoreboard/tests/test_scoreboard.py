@@ -551,8 +551,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.4.3"
-    assert "1.4.3" in cl_data["changelog"]
+    assert cl_data["version"] == "1.5.0"
+    assert "1.5.0" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -826,3 +826,93 @@ def test_mario_kart_96_races_support_and_db_upgrade():
     mk8 = next(g for g in res.json() if g["id"] == "mario_kart_8")
     carreras_rule = next(r for r in mk8["rule_settings"] if r["id"] == "carreras")
     assert "96 carreras" in carreras_rule["options"]
+
+
+def test_session_email_elo_charts_player_card_and_resend_mocked():
+    """Verify new session email template (Elo, Lugares vs Carreras chart, Player Card) and resend endpoint without sending any real email."""
+    from unittest.mock import patch
+    import email_service
+
+    # 1. Create two players with emails
+    p1 = client.post("/api/players", json={
+        "name": "Piloto Uno",
+        "nickname": "P1",
+        "email": "p1@example.test",
+        "color_hex": "#6366f1",
+    }).json()
+    p2 = client.post("/api/players", json={
+        "name": "Piloto Dos",
+        "nickname": "P2",
+        "email": "p2@example.test",
+        "color_hex": "#10b981",
+    }).json()
+
+    # 2. Create a Mario Kart session with race-by-race capture data
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_kart_8",
+        "title": "Torneo Elo & Gráficas",
+        "player_ids": [p1["id"], p2["id"]],
+    }).json()
+
+    races_payload = [
+        {"race_number": 1, "cup_name": "🍄 Copa Champiñón", "track_name": "Estadio Mario Kart", "class_mode": "150cc", "scores": [
+            {"player_id": p1["id"], "position": 1, "points": 15},
+            {"player_id": p2["id"], "position": 4, "points": 9},
+        ]},
+        {"race_number": 2, "cup_name": "🍄 Copa Champiñón", "track_name": "Parque Acuático", "class_mode": "150cc", "scores": [
+            {"player_id": p1["id"], "position": 3, "points": 10},
+            {"player_id": p2["id"], "position": 1, "points": 15},
+        ]},
+        {"race_number": 3, "cup_name": "🍄 Copa Champiñón", "track_name": "Barranco Goloso", "class_mode": "150cc", "scores": [
+            {"player_id": p1["id"], "position": 2, "points": 12},
+            {"player_id": p2["id"], "position": 6, "points": 7},
+        ]},
+    ]
+    m_res = client.post(f"/api/sessions/{sess['id']}/matches", json={
+        "match_type": "Torneo / Copa Completa",
+        "rule_values": {"clase": "150cc", "carreras": "3 carreras"},
+        "is_practice": False,
+        "scores": [
+            {"player_id": p1["id"], "score": 37, "rank_position": 1, "metrics": {"character": "Yoshi"}},
+            {"player_id": p2["id"], "score": 31, "rank_position": 2, "metrics": {"character": "Toad"}},
+        ],
+        "races": races_payload,
+    })
+    assert m_res.status_code == 200
+
+    # 3. Call POST /api/sessions/{id}/resend-email with send_mime_message mocked (NO real SMTP sent)
+    captured_calls = []
+
+    def _fake_send_mime_message(**kwargs):
+        captured_calls.append(kwargs)
+        return {"status": "ok", "recipients": kwargs.get("recipients", [])}
+
+    with patch.object(email_service, "send_mime_message", side_effect=_fake_send_mime_message):
+        r_res = client.post(f"/api/sessions/{sess['id']}/resend-email")
+        assert r_res.status_code == 200
+        payload = r_res.json()
+        assert payload["status"] == "ok"
+        assert payload["sent_count"] == 2
+        assert payload["personalized_count"] == 2
+
+    assert len(captured_calls) == 2
+
+    # Verify each recipient got personalized Player Card, Elo data, and inline chart images
+    by_email = {c["recipients"][0]: c for c in captured_calls}
+    assert "p1@example.test" in by_email
+    assert "p2@example.test" in by_email
+
+    for em, expected_name in [("p1@example.test", "Piloto Uno"), ("p2@example.test", "Piloto Dos")]:
+        call = by_email[em]
+        html = call["html_body"]
+        imgs = call["extra_inline_images"]
+
+        assert "Tu Tarjeta de Jugador" in html
+        assert expected_name in html
+        assert "Skill Elo" in html
+        assert "Rating" in html
+        assert "cid:session_positions_chart" in html
+        assert "cid:session_points_chart" in html
+        assert "session_positions_chart" in imgs and imgs["session_positions_chart"].exists()
+        assert "session_points_chart" in imgs and imgs["session_points_chart"].exists()
+        assert call["trigger_type"] == "manual_resend"

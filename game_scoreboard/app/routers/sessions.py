@@ -524,6 +524,20 @@ def delete_match(match_id: int):
     return {"status": "ok", "session_id": session_id}
 
 
+@router.post("/{session_id}/resend-email")
+def resend_email_for_session(session_id: int):
+    """Manually resend the personalized session summary email (with Elo, charts, and Player Cards)."""
+    from email_service import resend_session_email
+    try:
+        return resend_session_email(session_id)
+    except HTTPException:
+        raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error al reenviar correo: {str(e)}")
+
+
 @router.delete("/{session_id}")
 def delete_session(session_id: int):
     conn = get_db_connection()

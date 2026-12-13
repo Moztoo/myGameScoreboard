@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.4.3)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.5.0)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -2121,6 +2121,9 @@ async function loadSessionsList() {
                 ${s.total_matches} ${s.total_matches === 1 ? 'partida' : 'partidas'}
               </span>
               ${s.status !== 'active' ? `
+                <button onclick="event.stopPropagation(); handleResendSessionEmail(${s.id}, this)" class="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-bold text-[11px] transition flex items-center gap-1" title="Reenviar correo de resumen a los jugadores">
+                  <span>📧</span> Reenviar Mail
+                </button>
                 <button onclick="event.stopPropagation(); toggleSessionStatus(${s.id}, 'active')" class="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold text-[11px] transition flex items-center gap-1">
                   <span>▶️</span> Reanudar
                 </button>
@@ -2372,7 +2375,7 @@ function renderSessionDetail(s) {
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           ${s.status === 'active' ? `
             <button onclick="openRecordMatchModal(${s.id})" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/30 flex items-center gap-1.5 transition">
               <span>🏁</span> Registrar Partida
@@ -2385,6 +2388,9 @@ function renderSessionDetail(s) {
               <span>▶️</span> Reanudar Sesión
             </button>
           `}
+          <button onclick="handleResendSessionEmail(${s.id}, this)" class="px-3 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 text-xs font-semibold transition flex items-center gap-1.5" title="Reenviar correo con Elo, gráficas y tarjeta de jugador">
+            <span>📧</span> Reenviar Mail
+          </button>
           <button onclick="handleDeleteSession(${s.id})" class="p-2 rounded-xl bg-slate-800 hover:bg-rose-900/50 hover:text-rose-400 text-slate-400 text-xs transition" title="Eliminar sesión">
             🗑️
           </button>
@@ -2446,6 +2452,33 @@ async function toggleSessionStatus(sessionId, newStatus) {
     }
   } catch (err) {
     showToast('Error al actualizar estado de la sesión', 'error');
+  }
+}
+
+async function handleResendSessionEmail(sessionId, btnEl = null) {
+  if (!confirm('¿Reenviar el correo de resumen de esta sesión (con Elo, gráficas y tarjeta de jugador) a los participantes?')) return;
+  const origHtml = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span>⏳</span> Enviando...';
+  }
+  try {
+    const res = await fetch(getApiUrl(`/api/sessions/${sessionId}/resend-email`), {
+      method: 'POST'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      showToast(data.message || 'Correo reenviado con éxito', 'success');
+    } else {
+      showToast(data.detail || 'Error al reenviar correo', 'error');
+    }
+  } catch (err) {
+    showToast('Error de conexión al reenviar correo', 'error');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = origHtml;
+    }
   }
 }
 

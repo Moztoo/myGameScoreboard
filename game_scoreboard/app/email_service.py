@@ -1,14 +1,15 @@
 import os
+import re
 import json
 import smtplib
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.image import MIMEImage
 
-from database import DATA_DIR, BASE_DIR, get_db_connection
+from database import DATA_DIR, BASE_DIR, AVATARS_DIR, get_db_connection
 
 EMAIL_CONFIG_FILE = DATA_DIR / "email_config.json"
 DEFAULT_BANNER_PATH = BASE_DIR / "static" / "img" / "email_banner.jpg"
@@ -523,6 +524,9 @@ def execute_automation(automation: Dict[str, Any], context: Optional[Dict[str, A
     month_name = datetime.now().strftime("%B %Y")
     extra_inline_images: Dict[str, Path] = {}
 
+    # Banner path
+    banner_file = _resolve_template_banner(template)
+
     if template.get("id") == "monthly_mario_kart" or (content_type == "monthly_summary" and "mario" in str(template.get("id", "")).lower()):
         subject = subject.replace("{{session_title}}", "Resumen Mensual")
         subject = subject.replace("{{game_name}}", "Mario Kart 8 Deluxe")
@@ -530,41 +534,52 @@ def execute_automation(automation: Dict[str, Any], context: Optional[Dict[str, A
         html_body, plain_body, chart_file = render_monthly_mario_kart_email(template)
         if chart_file and chart_file.exists():
             extra_inline_images["monthly_chart"] = chart_file
+        result = send_mime_message(
+            recipients=recipients,
+            subject=subject,
+            html_body=html_body,
+            plain_body=plain_body,
+            trigger_type=automation.get("trigger_type", "automation"),
+            banner_file=banner_file,
+            extra_inline_images=extra_inline_images
+        )
     elif content_type == "session_summary" and context and "session" in context:
         s = context["session"]
-        subject = subject.replace("{{session_title}}", s.get("title", "Sesión de Juego"))
-        subject = subject.replace("{{game_name}}", s.get("game_name", "Videojuego"))
-        subject = subject.replace("{{month}}", month_name)
-        html_body, plain_body = render_session_email(s, template)
+        result = send_session_summary_emails(
+            session=s,
+            template=template,
+            recipients=recipients,
+            trigger_type=automation.get("trigger_type", "automation"),
+            banner_file=banner_file,
+        )
     elif content_type in ["global_leaderboard", "monthly_summary"]:
         subject = subject.replace("{{session_title}}", "Resumen General")
         subject = subject.replace("{{game_name}}", "Todos los juegos")
         subject = subject.replace("{{month}}", month_name)
         html_body, plain_body = render_global_digest_email(template, content_type)
+        result = send_mime_message(
+            recipients=recipients,
+            subject=subject,
+            html_body=html_body,
+            plain_body=plain_body,
+            trigger_type=automation.get("trigger_type", "automation"),
+            banner_file=banner_file,
+            extra_inline_images=extra_inline_images
+        )
     else:
         subject = subject.replace("{{session_title}}", "Notificación")
         subject = subject.replace("{{month}}", month_name)
         html_body = f"<p>{template.get('intro_text', 'Notificación de Game Scoreboard')}</p>"
         plain_body = template.get('intro_text', 'Notificación de Game Scoreboard')
-
-    # Banner path
-    banner_rel = (template.get("banner_url") or "static/img/banner_mario_kart.jpg").lstrip("/")
-    banner_file = BASE_DIR / banner_rel
-    if not banner_file.exists():
-        if "mario" in str(template.get("id", "")).lower() and (BASE_DIR / "static/img/banner_mario_kart.jpg").exists():
-            banner_file = BASE_DIR / "static/img/banner_mario_kart.jpg"
-        else:
-            banner_file = DEFAULT_BANNER_PATH
-
-    result = send_mime_message(
-        recipients=recipients,
-        subject=subject,
-        html_body=html_body,
-        plain_body=plain_body,
-        trigger_type=automation.get("trigger_type", "automation"),
-        banner_file=banner_file,
-        extra_inline_images=extra_inline_images
-    )
+        result = send_mime_message(
+            recipients=recipients,
+            subject=subject,
+            html_body=html_body,
+            plain_body=plain_body,
+            trigger_type=automation.get("trigger_type", "automation"),
+            banner_file=banner_file,
+            extra_inline_images=extra_inline_images
+        )
 
     # Update last_triggered_at
     try:
@@ -577,6 +592,740 @@ def execute_automation(automation: Dict[str, Any], context: Optional[Dict[str, A
         print(f"[EmailService] Error updating last_triggered_at: {e}")
 
     return result
+
+
+def _resolve_template_banner(template: Dict[str, Any]) -> Path:
+    banner_rel = (template.get("banner_url") or "static/img/banner_mario_kart.jpg").lstrip("/")
+    banner_file = BASE_DIR / banner_rel
+    if not banner_file.exists():
+        if "mario" in str(template.get("id", "")).lower() and (BASE_DIR / "static/img/banner_mario_kart.jpg").exists():
+            banner_file = BASE_DIR / "static/img/banner_mario_kart.jpg"
+        else:
+            banner_file = DEFAULT_BANNER_PATH
+    return banner_file
+
+
+def _get_chart_font(size: int = 14, bold: bool = False):
+    """Load a crisp TrueType font if available on the host, falling back to Pillow default."""
+    from PIL import ImageFont
+    candidates = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        ]
+        if bold
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        ]
+    )
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size=size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def _compute_session_elo_context(session: Dict[str, Any]) -> Dict[str, Any]:
+    """Compute current Leaderboard Rating / Skill Elo and session deltas for all players."""
+    try:
+        from routers.stats import _fetch_matches_for_rating
+        from rating_engine import compute_leaderboard_ratings
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        players_map, matches_data = _fetch_matches_for_rating(
+            cursor, game_id=session.get("game_id"), include_practice=False
+        )
+        conn.close()
+
+        current_month_str = datetime.now().strftime("%Y-%m")
+        after_lb = compute_leaderboard_ratings(matches_data, players_map, current_month_str=current_month_str)
+        after_by_pid = {int(r["player_id"]): r for r in after_lb}
+
+        session_match_ids = {int(m["id"]) for m in session.get("matches", []) if m.get("id") is not None}
+        before_matches = [m for m in matches_data if int(m["match_id"]) not in session_match_ids]
+        before_lb = compute_leaderboard_ratings(before_matches, players_map, current_month_str=current_month_str)
+        before_by_pid = {int(r["player_id"]): r for r in before_lb}
+
+        deltas: Dict[int, Dict[str, Any]] = {}
+        for pid, after_r in after_by_pid.items():
+            before_r = before_by_pid.get(pid)
+            if before_r:
+                elo_delta = int(round(after_r["skill_elo"] - before_r["skill_elo"]))
+                rating_delta = round(float(after_r["rating"]) - float(before_r["rating"]), 1)
+            else:
+                elo_delta = int(round(after_r["skill_elo"] - 1500))
+                rating_delta = None
+            deltas[pid] = {
+                "elo_delta": elo_delta,
+                "rating_delta": rating_delta,
+            }
+
+        return {
+            "after": after_by_pid,
+            "before": before_by_pid,
+            "deltas": deltas,
+        }
+    except Exception as e:
+        print(f"[EmailService] Could not compute session Elo context: {e}")
+        return {"after": {}, "before": {}, "deltas": {}}
+
+
+def _collect_session_races_flat(session: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[int]]:
+    """Collect all individual races across matches in chronological order and match boundary indices."""
+    flat_races: List[Dict[str, Any]] = []
+    match_boundaries: List[int] = []
+    matches = sorted(session.get("matches", []), key=lambda m: (m.get("match_number", 0), m.get("id", 0)))
+    for m in matches:
+        races = m.get("races") or []
+        if not races:
+            continue
+        if flat_races:
+            match_boundaries.append(len(flat_races))
+        for r in races:
+            flat_races.append({
+                "match_number": m.get("match_number", 1),
+                "race_number": r.get("race_number", len(flat_races) + 1),
+                "track_name": r.get("track_name", ""),
+                "scores": r.get("scores") or [],
+            })
+    return flat_races, match_boundaries
+
+
+def generate_session_positions_chart_image(session: Dict[str, Any]) -> Optional[Path]:
+    """Generate dark-mode 'Lugares vs Carreras' chart (inverted Y-axis: 1º top -> 12º bottom) using Pillow."""
+    flat_races, match_boundaries = _collect_session_races_flat(session)
+    if not flat_races:
+        return None
+
+    try:
+        from PIL import Image, ImageDraw
+
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        w, h = 1040, 480
+        img = Image.new("RGB", (w, h), color="#0b1329")
+        draw = ImageDraw.Draw(img)
+
+        font_title = _get_chart_font(18, bold=True)
+        font_sub = _get_chart_font(12, bold=False)
+        font_axis = _get_chart_font(12, bold=False)
+        font_leg = _get_chart_font(13, bold=True)
+
+        vibrant_palette = ["#6366f1", "#ec4899", "#10b981", "#f59e0b", "#38bdf8", "#a855f7", "#ef4444", "#14b8a6"]
+        players_by_id = {int(p["id"]): p for p in session.get("players", []) if p.get("id") is not None}
+
+        participating_ids: List[int] = []
+        seen_pids = set()
+        for r in flat_races:
+            for rs in r["scores"]:
+                pid = int(rs["player_id"])
+                if pid not in seen_pids:
+                    seen_pids.add(pid)
+                    participating_ids.append(pid)
+
+        if not participating_ids:
+            return None
+
+        # Order legend by session standing if available
+        standing_order = {int(st["player_id"]): idx for idx, st in enumerate(session.get("standings", [])) if st.get("player_id") is not None}
+        participating_ids.sort(key=lambda pid: standing_order.get(pid, 999))
+
+        legend_rows = 1 if len(participating_ids) <= 5 else 2
+        pad_left, pad_right = 68, 40
+        pad_top = 84 if legend_rows == 1 else 108
+        pad_bottom = 54
+        plot_w = w - pad_left - pad_right
+        plot_h = h - pad_top - pad_bottom
+
+        # Header title
+        n_races = len(flat_races)
+        draw.text((pad_left, 18), f"Lugares vs Carreras ({n_races} carreras)", fill="#f8fafc", font=font_title)
+        draw.text((pad_left, 42), "Posicion obtenida en cada carrera (1o arriba = mejor)", fill="#94a3b8", font=font_sub)
+
+        # Plot background
+        draw.rounded_rectangle([(pad_left, pad_top), (w - pad_right, h - pad_bottom)], radius=12, fill="#0f172a", outline="#1e293b", width=1)
+
+        max_pos = 12
+        for r in flat_races:
+            for rs in r["scores"]:
+                pos_val = int(rs.get("position") or 1)
+                if pos_val > max_pos:
+                    max_pos = pos_val
+
+        def get_y(pos: float) -> int:
+            ratio = (pos - 1.0) / max(1.0, float(max_pos - 1))
+            return pad_top + 14 + int(ratio * (plot_h - 28))
+
+        # Subtle podium zone (1º - 3º)
+        podium_bottom_y = get_y(3.3)
+        draw.rectangle([(pad_left + 1, pad_top + 1), (w - pad_right - 1, podium_bottom_y)], fill="#10222f")
+
+        # Horizontal grid lines (1º, 3º, 6º, 9º, 12º)
+        y_ticks = [1, 3, 6, 9, max_pos] if max_pos >= 12 else list(range(1, max_pos + 1))
+        for pos_t in y_ticks:
+            yp = get_y(pos_t)
+            line_col = "#1e3a4c" if pos_t == 3 else "#1e293b"
+            draw.line([(pad_left + 1, yp), (w - pad_right - 1, yp)], fill=line_col, width=1)
+            lbl_col = "#fbbf24" if pos_t == 1 else ("#34d399" if pos_t == 3 else "#64748b")
+            draw.text((pad_left - 42, yp - 7), f"{pos_t}o", fill=lbl_col, font=font_axis)
+
+        xs = (
+            [pad_left + 14 + int(i * (plot_w - 28) / max(1, n_races - 1)) for i in range(n_races)]
+            if n_races > 1
+            else [pad_left + plot_w // 2]
+        )
+
+        # Match boundaries if session had multiple recorded matches
+        for b_idx in match_boundaries:
+            if 0 < b_idx < len(xs):
+                bx = (xs[b_idx - 1] + xs[b_idx]) // 2
+                draw.line([(bx, pad_top + 4), (bx, h - pad_bottom - 4)], fill="#334155", width=1)
+
+        # Legend
+        per_row = 5
+        for idx, pid in enumerate(participating_ids):
+            p_info = players_by_id.get(pid, {})
+            p_name = (p_info.get("nickname") or p_info.get("name") or f"P{pid}")[:13]
+            color = p_info.get("color_hex") or vibrant_palette[idx % len(vibrant_palette)]
+            row_i = idx // per_row
+            col_i = idx % per_row
+            lx = pad_left + col_i * 185
+            ly = 62 + row_i * 22
+            draw.rounded_rectangle([(lx, ly + 2), (lx + 12, ly + 14)], radius=3, fill=color)
+            draw.text((lx + 18, ly), p_name, fill="#e2e8f0", font=font_leg)
+
+        # Plot each player's race positions
+        dot_r = 4 if n_races <= 24 else (3 if n_races <= 48 else 2)
+        line_w = 3 if n_races <= 48 else 2
+
+        for idx, pid in enumerate(participating_ids):
+            p_info = players_by_id.get(pid, {})
+            color = p_info.get("color_hex") or vibrant_palette[idx % len(vibrant_palette)]
+
+            pts_xy: List[Optional[Tuple[int, int]]] = []
+            for r_i, r in enumerate(flat_races):
+                rs = next((s for s in r["scores"] if int(s["player_id"]) == pid), None)
+                if rs and rs.get("position"):
+                    pts_xy.append((xs[r_i], get_y(float(rs["position"]))))
+                else:
+                    pts_xy.append(None)
+
+            for i in range(len(pts_xy) - 1):
+                if pts_xy[i] is not None and pts_xy[i + 1] is not None:
+                    draw.line([pts_xy[i], pts_xy[i + 1]], fill=color, width=line_w)
+
+            for pt in pts_xy:
+                if pt is not None:
+                    cx, cy = pt
+                    draw.ellipse([(cx - dot_r, cy - dot_r), (cx + dot_r, cy + dot_r)], fill=color, outline="#0f172a", width=1)
+
+        # X-axis labels
+        step_x = max(1, n_races // 12)
+        tick_indices = list(range(0, n_races, step_x))
+        if (n_races - 1) not in tick_indices:
+            tick_indices.append(n_races - 1)
+        for i in tick_indices:
+            draw.text((xs[i] - 10, h - pad_bottom + 12), f"C{i + 1}", fill="#94a3b8", font=font_axis)
+
+        out_path = DATA_DIR / f"cache_session_{session.get('id', 'latest')}_positions.png"
+        img.save(out_path, "PNG", optimize=True)
+        return out_path
+    except Exception as e:
+        print(f"[EmailService] Could not generate session positions chart: {e}")
+        return None
+
+
+def generate_session_points_chart_image(session: Dict[str, Any]) -> Optional[Path]:
+    """Generate dark-mode cumulative points chart across races (or across matches if no race breakdown)."""
+    flat_races, match_boundaries = _collect_session_races_flat(session)
+    matches = sorted(session.get("matches", []), key=lambda m: (m.get("match_number", 0), m.get("id", 0)))
+
+    use_races = len(flat_races) >= 2
+    if not use_races and len(matches) < 2:
+        return None
+
+    try:
+        from PIL import Image, ImageDraw
+
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        w, h = 1040, 440
+        img = Image.new("RGB", (w, h), color="#0b1329")
+        draw = ImageDraw.Draw(img)
+
+        font_title = _get_chart_font(18, bold=True)
+        font_sub = _get_chart_font(12, bold=False)
+        font_axis = _get_chart_font(12, bold=False)
+        font_leg = _get_chart_font(13, bold=True)
+
+        vibrant_palette = ["#6366f1", "#ec4899", "#10b981", "#f59e0b", "#38bdf8", "#a855f7", "#ef4444", "#14b8a6"]
+        players_by_id = {int(p["id"]): p for p in session.get("players", []) if p.get("id") is not None}
+
+        series: Dict[int, List[float]] = {}
+        labels: List[str] = []
+
+        if use_races:
+            pids = []
+            seen = set()
+            for r in flat_races:
+                for rs in r["scores"]:
+                    pid = int(rs["player_id"])
+                    if pid not in seen:
+                        seen.add(pid)
+                        pids.append(pid)
+            standing_order = {int(st["player_id"]): idx for idx, st in enumerate(session.get("standings", [])) if st.get("player_id") is not None}
+            pids.sort(key=lambda pid: standing_order.get(pid, 999))
+            running = {pid: 0.0 for pid in pids}
+            series = {pid: [] for pid in pids}
+            for idx, r in enumerate(flat_races, start=1):
+                labels.append(f"C{idx}")
+                race_map = {int(rs["player_id"]): float(rs.get("points") or 0.0) for rs in r["scores"]}
+                for pid in pids:
+                    running[pid] += race_map.get(pid, 0.0)
+                    series[pid].append(running[pid])
+            title_txt = f"Evolucion de Puntos Acumulados ({len(flat_races)} carreras)"
+            sub_txt = "Puntaje acumulado carrera por carrera durante la sesion"
+        else:
+            pids = [int(st["player_id"]) for st in session.get("standings", []) if st.get("player_id") is not None]
+            if not pids:
+                return None
+            running = {pid: 0.0 for pid in pids}
+            series = {pid: [] for pid in pids}
+            for m in matches:
+                labels.append(f"P{m.get('match_number', 1)}")
+                m_map = {int(sc["player_id"]): float(sc.get("score") or 0.0) for sc in m.get("scores", [])}
+                for pid in pids:
+                    running[pid] += m_map.get(pid, 0.0)
+                    series[pid].append(running[pid])
+            title_txt = f"Evolucion de Puntos Acumulados ({len(matches)} partidas)"
+            sub_txt = "Puntaje acumulado partida por partida durante la sesion"
+
+        if not series:
+            return None
+
+        legend_rows = 1 if len(series) <= 5 else 2
+        pad_left, pad_right = 72, 40
+        pad_top = 84 if legend_rows == 1 else 108
+        pad_bottom = 52
+        plot_w = w - pad_left - pad_right
+        plot_h = h - pad_top - pad_bottom
+
+        draw.text((pad_left, 18), title_txt, fill="#f8fafc", font=font_title)
+        draw.text((pad_left, 42), sub_txt, fill="#94a3b8", font=font_sub)
+        draw.rounded_rectangle([(pad_left, pad_top), (w - pad_right, h - pad_bottom)], radius=12, fill="#0f172a", outline="#1e293b", width=1)
+
+        max_val = max([max(v) for v in series.values() if v] + [15.0])
+        step_round = 50.0 if max_val > 100 else 15.0
+        max_y = max(step_round, (int(max_val // step_round) + 1) * step_round)
+
+        for step in range(5):
+            val = (max_y / 4.0) * step
+            yp = pad_top + plot_h - int((val / max_y) * plot_h)
+            draw.line([(pad_left + 1, yp), (w - pad_right - 1, yp)], fill="#1e293b", width=1)
+            draw.text((pad_left - 52, yp - 7), f"{int(val)}", fill="#64748b", font=font_axis)
+
+        n_pts = len(labels)
+        xs = [pad_left + 14 + int(i * (plot_w - 28) / max(1, n_pts - 1)) for i in range(n_pts)]
+
+        def get_y(val: float) -> int:
+            return pad_top + plot_h - int((val / max_y) * plot_h)
+
+        per_row = 5
+        dot_r = 4 if n_pts <= 24 else (3 if n_pts <= 48 else 2)
+        for idx, (pid, vals) in enumerate(series.items()):
+            p_info = players_by_id.get(pid, {})
+            p_name = (p_info.get("nickname") or p_info.get("name") or f"P{pid}")[:13]
+            color = p_info.get("color_hex") or vibrant_palette[idx % len(vibrant_palette)]
+
+            row_i = idx // per_row
+            col_i = idx % per_row
+            lx = pad_left + col_i * 185
+            ly = 62 + row_i * 22
+            draw.rounded_rectangle([(lx, ly + 2), (lx + 12, ly + 14)], radius=3, fill=color)
+            draw.text((lx + 18, ly), p_name, fill="#e2e8f0", font=font_leg)
+
+            for i in range(n_pts - 1):
+                draw.line([(xs[i], get_y(vals[i])), (xs[i + 1], get_y(vals[i + 1]))], fill=color, width=3)
+            for i in range(n_pts):
+                cx, cy = xs[i], get_y(vals[i])
+                draw.ellipse([(cx - dot_r, cy - dot_r), (cx + dot_r, cy + dot_r)], fill=color, outline="#0f172a", width=1)
+
+        step_x = max(1, n_pts // 12)
+        tick_indices = list(range(0, n_pts, step_x))
+        if (n_pts - 1) not in tick_indices:
+            tick_indices.append(n_pts - 1)
+        for i in tick_indices:
+            draw.text((xs[i] - 10, h - pad_bottom + 12), labels[i], fill="#94a3b8", font=font_axis)
+
+        out_path = DATA_DIR / f"cache_session_{session.get('id', 'latest')}_points.png"
+        img.save(out_path, "PNG", optimize=True)
+        return out_path
+    except Exception as e:
+        print(f"[EmailService] Could not generate session points chart: {e}")
+        return None
+
+
+def _format_delta_badge(delta: Optional[float], is_int: bool = False) -> str:
+    if delta is None or delta == 0:
+        return ""
+    sign = "+" if delta > 0 else ""
+    val_str = f"{sign}{int(delta)}" if is_int else f"{sign}{delta:.1f}"
+    if delta > 0:
+        return f'<span style="display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; background-color:rgba(16,185,129,0.16); color:#34d399; font-size:10px; font-weight:700;">{val_str}</span>'
+    return f'<span style="display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; background-color:rgba(244,63,94,0.16); color:#fb7185; font-size:10px; font-weight:700;">{val_str}</span>'
+
+
+def _render_player_card_html(
+    player_id: int,
+    session: Dict[str, Any],
+    elo_ctx: Dict[str, Any],
+) -> Tuple[str, Optional[Path]]:
+    """Render a personalized HTML Player Card ('Tarjeta de Jugador') for the email recipient."""
+    try:
+        from routers.stats import get_player_profile_stats
+        profile = get_player_profile_stats(player_id, game_id=session.get("game_id"), include_practice=False)
+    except Exception as e:
+        print(f"[EmailService] Could not load profile for player {player_id}: {e}")
+        return "", None
+
+    p = profile.get("player", {})
+    breakdown = profile.get("rating_breakdown", {})
+    best_tracks = profile.get("best_tracks") or []
+    titles = profile.get("exclusive_titles") or []
+    ach_summary = profile.get("achievements_summary") or {}
+
+    accent = p.get("color_hex") or "#6366f1"
+    name = p.get("name") or f"Jugador #{player_id}"
+    nickname = p.get("nickname") or ""
+    initials = (nickname or name)[:2].upper()
+
+    # Check if player has local avatar image
+    avatar_path: Optional[Path] = None
+    avatar_url = p.get("avatar_url") or ""
+    if avatar_url:
+        candidate = AVATARS_DIR / Path(avatar_url).name
+        if candidate.exists():
+            avatar_path = candidate
+
+    if avatar_path:
+        avatar_html = f'<img src="cid:player_avatar" alt="{name}" width="56" height="56" style="width:56px; height:56px; border-radius:50%; object-fit:cover; border:2px solid {accent}; display:block;" />'
+    else:
+        avatar_html = f'<div style="width:56px; height:56px; border-radius:50%; background-color:{accent}; color:#ffffff; font-size:20px; font-weight:800; line-height:56px; text-align:center; border:2px solid rgba(255,255,255,0.2);">{initials}</div>'
+
+    rank_val = p.get("rank")
+    qualified = bool(p.get("qualified"))
+    if qualified and rank_val:
+        rank_badge = f'<span style="display:inline-block; padding:2px 8px; border-radius:9999px; background-color:rgba(251,191,36,0.16); border:1px solid rgba(251,191,36,0.35); color:#fbbf24; font-size:10px; font-weight:800;">🏆 #{rank_val} GLOBAL</span>'
+    else:
+        rank_badge = '<span style="display:inline-block; padding:2px 8px; border-radius:9999px; background-color:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.3); color:#cbd5e1; font-size:10px; font-weight:700;">⏳ EN CALIFICACIÓN</span>'
+
+    fav_char = p.get("favorite_character")
+    fav_char_badge = (
+        f'<span style="display:inline-block; margin-left:6px; padding:2px 8px; border-radius:9999px; background-color:rgba(99,102,241,0.16); border:1px solid rgba(99,102,241,0.35); color:#a5b4fc; font-size:10px; font-weight:700;">🏎️ {fav_char}</span>'
+        if fav_char
+        else ""
+    )
+
+    deltas = (elo_ctx.get("deltas") or {}).get(int(player_id), {})
+    elo_delta_html = _format_delta_badge(deltas.get("elo_delta"), is_int=True)
+    rating_delta_html = _format_delta_badge(deltas.get("rating_delta"), is_int=False)
+
+    # Player's performance in THIS session
+    standings = session.get("standings", [])
+    sess_pos = None
+    sess_entry = None
+    for idx, st in enumerate(standings, start=1):
+        if int(st.get("player_id", -1)) == int(player_id):
+            sess_pos = idx
+            sess_entry = st
+            break
+
+    session_strip_html = ""
+    if sess_entry and sess_pos:
+        s_medal = "🥇" if sess_pos == 1 else ("🥈" if sess_pos == 2 else ("🥉" if sess_pos == 3 else f"#{sess_pos}"))
+        s_pts = int(sess_entry["total_score"]) if sess_entry["total_score"] == int(sess_entry["total_score"]) else sess_entry["total_score"]
+        s_races = sess_entry.get("races_played", sess_entry.get("matches_played", 0))
+        session_strip_html = f"""
+        <div style="background-color:#0f1b38; border:1px solid #1e3a5f; border-radius:10px; padding:8px 12px; margin-bottom:12px; font-size:11px; color:#cbd5e1;">
+          <strong style="color:#38bdf8;">En esta sesión:</strong> {s_medal} {sess_pos}º lugar · <strong style="color:#fbbf24;">{s_pts} pts</strong> · {sess_entry.get('wins', 0)} vic · {s_races} carr.
+        </div>
+        """
+
+    # 3 Rating Pillars bars
+    sp_pts = float(breakdown.get("speed_pts", 0))
+    sp_pct = max(0, min(100, int(round(float(breakdown.get("speed_pct", 0))))))
+    sk_pts = float(breakdown.get("skill_pts", 0))
+    sk_pct = max(0, min(100, int(round(float(breakdown.get("skill_pct", 0))))))
+    wi_pts = float(breakdown.get("wins_pts", 0))
+    wi_pct = max(0, min(100, int(round(float(breakdown.get("wins_pct", 0))))))
+
+    def _bar_row(label: str, val_txt: str, pct: int, bar_color: str) -> str:
+        return f"""
+        <tr>
+          <td style="padding:3px 0; font-size:11px; color:#cbd5e1; width:44%;">{label}</td>
+          <td style="padding:3px 8px; width:38%;">
+            <div style="background-color:#1e293b; border-radius:9999px; height:7px; overflow:hidden;">
+              <div style="background-color:{bar_color}; width:{pct}%; height:7px; border-radius:9999px;"></div>
+            </div>
+          </td>
+          <td style="padding:3px 0; font-size:11px; color:#f8fafc; font-weight:700; text-align:right; width:18%;">{val_txt}</td>
+        </tr>
+        """
+
+    # Exclusive titles & achievements
+    titles_html = ""
+    if titles:
+        t_chips = " ".join(
+            f'<span style="display:inline-block; margin:2px 3px 2px 0; padding:2px 7px; border-radius:6px; background-color:rgba(251,191,36,0.15); border:1px solid rgba(251,191,36,0.35); color:#fde68a; font-size:10px; font-weight:700;">{t.get("icon", "👑")} {t.get("name", "")}</span>'
+            for t in titles
+        )
+        titles_html = f'<div style="margin-top:8px;">{t_chips}</div>'
+
+    unlocked_cnt = ach_summary.get("unlocked_count", 0)
+    total_cnt = ach_summary.get("total_count", 19)
+    top_badges = ach_summary.get("top_badges") or []
+    badges_str = " ".join(f'{b.get("icon", "🏅")} {b.get("name", "")}' for b in top_badges[:3])
+
+    tracks_html = ""
+    if best_tracks:
+        tr_chips = " ".join(
+            f'<span style="display:inline-block; margin:2px 4px 2px 0; padding:3px 7px; border-radius:6px; background-color:#0f172a; border:1px solid #1e293b; font-size:10px; color:#cbd5e1;">🏁 <strong style="color:#ffffff;">{tr["track_name"]}</strong> ({tr.get("avg_points", 0)}p · #{tr.get("avg_position", 0)})</span>'
+            for tr in best_tracks[:3]
+        )
+        tracks_html = f"""
+        <div style="margin-top:10px; padding-top:8px; border-top:1px solid #1e293b;">
+          <div style="color:#94a3b8; font-size:10px; font-weight:700; text-transform:uppercase; margin-bottom:4px;">⭐ Tus Mejores Pistas</div>
+          <div>{tr_chips}</div>
+        </div>
+        """
+
+    card_html = f"""
+    <div style="background-color:#090d16; border:1px solid {accent}; border-radius:16px; padding:16px; margin-bottom:20px; box-shadow:0 6px 20px rgba(0,0,0,0.35);">
+      <div style="color:#818cf8; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:10px;">
+        🪪 Tu Tarjeta de Jugador · {session.get('game_name', 'Mario Kart 8 Deluxe')}
+      </div>
+
+      <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:12px;">
+        <tr>
+          <td style="width:66px; vertical-align:middle;">
+            {avatar_html}
+          </td>
+          <td style="vertical-align:middle; padding-left:8px;">
+            <div style="color:#ffffff; font-size:17px; font-weight:800; line-height:1.2;">
+              {name} {f'<span style="color:#818cf8; font-size:12px; font-weight:600;">@{nickname}</span>' if nickname else ''}
+            </div>
+            <div style="margin-top:5px;">
+              {rank_badge}{fav_char_badge}
+            </div>
+          </td>
+        </tr>
+      </table>
+
+      {session_strip_html}
+
+      <table border="0" cellpadding="0" cellspacing="6" width="100%" style="margin-bottom:10px;">
+        <tr>
+          <td style="width:25%; background-color:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:8px; text-align:center;">
+            <div style="color:#64748b; font-size:9px; text-transform:uppercase; font-weight:700;">Rating</div>
+            <div style="color:#818cf8; font-size:16px; font-weight:800; margin-top:2px;">{float(p.get('rating', 0)):.1f}{rating_delta_html}</div>
+          </td>
+          <td style="width:25%; background-color:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:8px; text-align:center;">
+            <div style="color:#64748b; font-size:9px; text-transform:uppercase; font-weight:700;">Skill Elo</div>
+            <div style="color:#c084fc; font-size:16px; font-weight:800; margin-top:2px;">{int(round(float(p.get('skill_elo', 1500))))}{elo_delta_html}</div>
+          </td>
+          <td style="width:25%; background-color:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:8px; text-align:center;">
+            <div style="color:#64748b; font-size:9px; text-transform:uppercase; font-weight:700;">Pts/Carr.</div>
+            <div style="color:#38bdf8; font-size:16px; font-weight:800; margin-top:2px;">{float(p.get('ppr', 0)):.2f}</div>
+          </td>
+          <td style="width:25%; background-color:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:8px; text-align:center;">
+            <div style="color:#64748b; font-size:9px; text-transform:uppercase; font-weight:700;">Global</div>
+            <div style="color:#34d399; font-size:13px; font-weight:800; margin-top:4px;">{p.get('wins', 0)}v · {p.get('races_played', 0)}c</div>
+          </td>
+        </tr>
+      </table>
+
+      <div style="background-color:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:10px 12px;">
+        <table border="0" cellpadding="0" cellspacing="0" width="100%">
+          {_bar_row("🏎️ Velocidad (PPR)", f"{sp_pts:.1f}/55", sp_pct, "#38bdf8")}
+          {_bar_row("⚔️ Skill Elo", f"{sk_pts:.1f}/35", sk_pct, "#a855f7")}
+          {_bar_row("🏆 Victorias Pond.", f"{wi_pts:.1f}/10", wi_pct, "#10b981")}
+        </table>
+      </div>
+
+      <div style="margin-top:10px; font-size:11px; color:#94a3b8;">
+        🏅 <strong style="color:#e2e8f0;">Logros:</strong> {unlocked_cnt}/{total_cnt} desbloqueados{f' · <span style="color:#cbd5e1;">{badges_str}</span>' if badges_str else ''}
+      </div>
+      {titles_html}
+      {tracks_html}
+    </div>
+    """
+
+    return card_html, avatar_path
+
+
+def send_session_summary_emails(
+    session: Dict[str, Any],
+    template: Dict[str, Any],
+    recipients: List[str],
+    trigger_type: str = "session_finished",
+    banner_file: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Send personalized session summary emails to each recipient.
+    Pre-generates shared session charts (Lugares vs Carreras & Puntos Acumulados) and Elo context once,
+    and embeds each player's personalized 'Tarjeta de Jugador' when the email matches a player.
+    """
+    unique_recipients = []
+    seen_emails = set()
+    for raw_email in recipients:
+        em = (raw_email or "").strip()
+        if em and "@" in em and em.lower() not in seen_emails:
+            seen_emails.add(em.lower())
+            unique_recipients.append(em)
+
+    if not unique_recipients:
+        return {"status": "skipped", "message": "No recipients found", "sent_count": 0, "recipients": []}
+
+    # Map lowercase email -> player_id (session players first, then all DB players)
+    email_to_pid: Dict[str, int] = {}
+    for p in session.get("players", []):
+        em = (p.get("email") or "").strip().lower()
+        if em and p.get("id") is not None:
+            email_to_pid[em] = int(p["id"])
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, email FROM players WHERE email IS NOT NULL AND TRIM(email) != ''")
+        for r in cursor.fetchall():
+            em = (r["email"] or "").strip().lower()
+            if em and em not in email_to_pid:
+                email_to_pid[em] = int(r["id"])
+        conn.close()
+    except Exception:
+        pass
+
+    # Pre-compute shared Elo context & session chart images once
+    elo_ctx = _compute_session_elo_context(session)
+    positions_chart = generate_session_positions_chart_image(session)
+    points_chart = generate_session_points_chart_image(session)
+
+    shared_images: Dict[str, Path] = {}
+    if positions_chart and positions_chart.exists():
+        shared_images["session_positions_chart"] = positions_chart
+    if points_chart and points_chart.exists():
+        shared_images["session_points_chart"] = points_chart
+
+    month_name = datetime.now().strftime("%B %Y")
+    subject = template.get("subject_template") or "Reporte de Torneo: {{session_title}}"
+    subject = subject.replace("{{session_title}}", session.get("title", "Sesión de Juego"))
+    subject = subject.replace("{{game_name}}", session.get("game_name", "Videojuego"))
+    subject = subject.replace("{{month}}", month_name)
+
+    resolved_banner = banner_file or _resolve_template_banner(template)
+
+    sent_recipients: List[str] = []
+    personalized_count = 0
+
+    for recipient in unique_recipients:
+        pid = email_to_pid.get(recipient.lower())
+        player_card_html = ""
+        per_recipient_images = dict(shared_images)
+
+        if pid is not None:
+            player_card_html, avatar_path = _render_player_card_html(pid, session, elo_ctx)
+            if player_card_html:
+                personalized_count += 1
+            if avatar_path and avatar_path.exists():
+                per_recipient_images["player_avatar"] = avatar_path
+
+        html_body, plain_body = render_session_email(
+            session,
+            template,
+            recipient_player_id=pid,
+            elo_ctx=elo_ctx,
+            player_card_html=player_card_html,
+            has_positions_chart="session_positions_chart" in per_recipient_images,
+            has_points_chart="session_points_chart" in per_recipient_images,
+        )
+
+        send_mime_message(
+            recipients=[recipient],
+            subject=subject,
+            html_body=html_body,
+            plain_body=plain_body,
+            trigger_type=trigger_type,
+            banner_file=resolved_banner,
+            extra_inline_images=per_recipient_images,
+        )
+        sent_recipients.append(recipient)
+
+    return {
+        "status": "ok",
+        "sent_count": len(sent_recipients),
+        "personalized_count": personalized_count,
+        "recipients": sent_recipients,
+    }
+
+
+def resend_session_email(session_id: int) -> Dict[str, Any]:
+    """Manually resend the personalized session summary email for a specific session."""
+    from routers.sessions import get_session
+
+    session = get_session(session_id)
+
+    # Pick configured session_finished automation (active first, otherwise any), or fallback defaults
+    automations = list_automations()
+    sf_autos = [a for a in automations if a.get("trigger_type") == "session_finished"]
+    chosen_auto = next((a for a in sf_autos if a.get("is_active")), sf_autos[0] if sf_autos else None)
+
+    template_id = chosen_auto.get("template_id") if chosen_auto else "session_mario_kart"
+    template = get_email_template(template_id) or get_email_template("session_mario_kart") or {
+        "id": "session_mario_kart",
+        "name": "Resumen de Sesión",
+        "subject_template": "🏁 Resultados de Sesión: {{session_title}}",
+        "banner_url": "static/img/banner_mario_kart.jpg",
+        "intro_text": "Resultados oficiales, actualización de Skill Elo y gráficas de la sesión:",
+        "include_podium": 1,
+        "include_standings": 1,
+        "include_matches": 1,
+        "include_metrics": 1,
+        "footer_text": "Game Scoreboard · Home Assistant Add-on",
+    }
+
+    target_recipients = chosen_auto.get("target_recipients", "session_participants") if chosen_auto else "session_participants"
+    recipients: List[str] = []
+    if target_recipients == "session_participants":
+        recipients = [(p.get("email") or "").strip() for p in session.get("players", []) if (p.get("email") or "").strip()]
+    elif target_recipients == "all_players":
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT email FROM players WHERE email IS NOT NULL AND TRIM(email) != ''")
+        recipients = [(r["email"] or "").strip() for r in cursor.fetchall() if (r["email"] or "").strip()]
+        conn.close()
+    elif target_recipients == "custom" and chosen_auto:
+        raw = chosen_auto.get("custom_emails") or ""
+        recipients = [e.strip() for e in raw.split(",") if "@" in e]
+
+    # Fallback to session participants if custom/other list ended up empty
+    if not recipients:
+        recipients = [(p.get("email") or "").strip() for p in session.get("players", []) if (p.get("email") or "").strip()]
+
+    if not recipients:
+        raise ValueError("Ningún jugador de esta sesión tiene correo electrónico configurado.")
+
+    res = send_session_summary_emails(
+        session=session,
+        template=template,
+        recipients=recipients,
+        trigger_type="manual_resend",
+    )
+    res["message"] = f"Correo reenviado a {res['sent_count']} destinatario(s) ({res['personalized_count']} con tarjeta de jugador)."
+    return res
 
 
 def trigger_session_finished_automations(session_id: int):
@@ -630,13 +1379,33 @@ def format_rule_chip(k: str, v: Any) -> str:
     return f'<span style="display: inline-block; background-color: {bg}; border: 1px solid {border}; border-radius: 6px; padding: 2px 7px; margin: 2px 3px; font-size: 10px; font-weight: 500; color: {text_color}; white-space: nowrap;">{icon} {v_str}</span>'
 
 
-def render_session_email(session: Dict[str, Any], template: Dict[str, Any]) -> tuple:
-    """Render HTML and plain text for session summary according to template flags."""
+def render_session_email(
+    session: Dict[str, Any],
+    template: Dict[str, Any],
+    recipient_player_id: Optional[int] = None,
+    elo_ctx: Optional[Dict[str, Any]] = None,
+    player_card_html: Optional[str] = None,
+    has_positions_chart: bool = False,
+    has_points_chart: bool = False,
+) -> tuple:
+    """Render HTML and plain text for session summary with Elo ratings, session charts, and optional Player Card."""
     standings_rows = ""
     podium_html = ""
 
     standings = session.get("standings", [])
     total_session_races = session.get("total_races") or sum(m.get("race_count", 1) for m in session.get("matches", []))
+
+    if elo_ctx is None:
+        elo_ctx = _compute_session_elo_context(session)
+    elo_after = elo_ctx.get("after") or {}
+    elo_deltas = elo_ctx.get("deltas") or {}
+
+    # Personalized Player Card for the recipient if requested
+    if player_card_html is None:
+        if recipient_player_id is not None:
+            player_card_html, _ = _render_player_card_html(recipient_player_id, session, elo_ctx)
+        else:
+            player_card_html = ""
 
     if template.get("include_podium") and len(standings) > 0:
         first = standings[0] if len(standings) > 0 else None
@@ -647,19 +1416,30 @@ def render_session_email(session: Dict[str, Any], template: Dict[str, Any]) -> t
         p2_score = int(second["total_score"]) if second and second["total_score"] == int(second["total_score"]) else (second["total_score"] if second else 0)
         p3_score = int(third["total_score"]) if third and third["total_score"] == int(third["total_score"]) else (third["total_score"] if third else 0)
 
+        def _podium_elo_tag(entry: Optional[Dict[str, Any]]) -> str:
+            if not entry:
+                return ""
+            pid = int(entry.get("player_id", -1))
+            r_info = elo_after.get(pid)
+            if not r_info:
+                return ""
+            d_info = elo_deltas.get(pid, {})
+            d_badge = _format_delta_badge(d_info.get("elo_delta"), is_int=True)
+            return f'<div style="margin-top:4px; color:#c084fc; font-size:10px; font-weight:700;">Elo {int(round(r_info["skill_elo"]))}{d_badge}</div>'
+
         podium_html = f"""
         <div style="background-color: #090d16; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; margin-bottom: 20px; text-align: center;">
           <h4 style="color: #fbbf24; font-size: 13px; text-transform: uppercase; margin: 0 0 12px 0;">👑 Podio de Honor 👑</h4>
           <table border="0" cellpadding="0" cellspacing="0" width="100%">
             <tr>
               <td style="width: 33%; text-align: center; vertical-align: bottom; padding: 8px;">
-                {f'<div style="font-size: 20px;">🥈</div><strong style="color: #cbd5e1; font-size: 13px; display: block;">{second["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p2_score} pts ({second.get("races_played", second["matches_played"])} carr.)</span>' if second else ''}
+                {f'<div style="font-size: 20px;">🥈</div><strong style="color: #cbd5e1; font-size: 13px; display: block;">{second["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p2_score} pts ({second.get("races_played", second["matches_played"])} carr.)</span>{_podium_elo_tag(second)}' if second else ''}
               </td>
               <td style="width: 34%; text-align: center; vertical-align: bottom; padding: 8px; border-left: 1px solid #1e293b; border-right: 1px solid #1e293b;">
-                {f'<div style="font-size: 28px;">🥇</div><strong style="color: #fbbf24; font-size: 15px; display: block;">{first["name"]}</strong><span style="color: #fde68a; font-size: 12px; font-weight: bold;">{p1_score} pts ({first["wins"]} vic · {first.get("races_played", first["matches_played"])} carr.)</span>' if first else ''}
+                {f'<div style="font-size: 28px;">🥇</div><strong style="color: #fbbf24; font-size: 15px; display: block;">{first["name"]}</strong><span style="color: #fde68a; font-size: 12px; font-weight: bold;">{p1_score} pts ({first["wins"]} vic · {first.get("races_played", first["matches_played"])} carr.)</span>{_podium_elo_tag(first)}' if first else ''}
               </td>
               <td style="width: 33%; text-align: center; vertical-align: bottom; padding: 8px;">
-                {f'<div style="font-size: 20px;">🥉</div><strong style="color: #d97706; font-size: 13px; display: block;">{third["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p3_score} pts ({third.get("races_played", third["matches_played"])} carr.)</span>' if third else ''}
+                {f'<div style="font-size: 20px;">🥉</div><strong style="color: #d97706; font-size: 13px; display: block;">{third["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p3_score} pts ({third.get("races_played", third["matches_played"])} carr.)</span>{_podium_elo_tag(third)}' if third else ''}
               </td>
             </tr>
           </table>
@@ -671,19 +1451,61 @@ def render_session_email(session: Dict[str, Any], template: Dict[str, Any]) -> t
             medal = "🥇" if idx == 1 else ("🥈" if idx == 2 else ("🥉" if idx == 3 else f"{idx}º"))
             st_score = int(st["total_score"]) if st["total_score"] == int(st["total_score"]) else st["total_score"]
             races_val = st.get("races_played", st.get("matches_played", 0))
+            pid = int(st.get("player_id", -1))
+            r_info = elo_after.get(pid)
+            d_info = elo_deltas.get(pid, {})
+
+            if r_info:
+                rating_cell = f'<strong style="color:#818cf8; font-size:12px;">{float(r_info["rating"]):.1f}</strong>{_format_delta_badge(d_info.get("rating_delta"), is_int=False)}'
+                elo_cell = f'<strong style="color:#c084fc; font-size:12px;">{int(round(r_info["skill_elo"]))}</strong>{_format_delta_badge(d_info.get("elo_delta"), is_int=True)}'
+            else:
+                rating_cell = '<span style="color:#64748b; font-size:11px;">—</span>'
+                elo_cell = '<span style="color:#64748b; font-size:11px;">1500</span>'
+
+            highlight_row = "background-color: rgba(99, 102, 241, 0.08);" if (recipient_player_id is not None and pid == int(recipient_player_id)) else ""
             standings_rows += f"""
-            <tr style="border-bottom: 1px solid #1e293b;">
-              <td style="padding: 10px 10px; font-weight: bold; font-size: 14px; text-align: center; color: #fbbf24;">{medal}</td>
-              <td style="padding: 10px 10px;">
-                <strong style="color: #ffffff; font-size: 13px;">{st['name']}</strong>
-                <span style="color: #818cf8; font-size: 11px; margin-left: 4px;">@{st.get('nickname') or ''}</span>
+            <tr style="border-bottom: 1px solid #1e293b; {highlight_row}">
+              <td style="padding: 9px 6px; font-weight: bold; font-size: 13px; text-align: center; color: #fbbf24;">{medal}</td>
+              <td style="padding: 9px 6px;">
+                <strong style="color: #ffffff; font-size: 12px;">{st['name']}</strong>
+                <span style="color: #818cf8; font-size: 10px; display: block;">@{st.get('nickname') or ''} · {st['wins']} vic · {races_val}c</span>
               </td>
-              <td style="padding: 10px 8px; text-align: center; color: #10b981; font-weight: bold;">{st['wins']}</td>
-              <td style="padding: 10px 8px; text-align: center; color: #94a3b8;">{st['matches_played']}</td>
-              <td style="padding: 10px 8px; text-align: center; color: #38bdf8; font-weight: bold;">{races_val}</td>
-              <td style="padding: 10px 12px; text-align: right; color: #fbbf24; font-weight: 800; font-size: 15px;">{st_score} pts</td>
+              <td style="padding: 9px 6px; text-align: center;">{rating_cell}</td>
+              <td style="padding: 9px 6px; text-align: center;">{elo_cell}</td>
+              <td style="padding: 9px 8px; text-align: right; color: #fbbf24; font-weight: 800; font-size: 14px;">{st_score} pts</td>
             </tr>
             """
+
+    # Session Charts Section (Lugares vs Carreras & Puntos Acumulados)
+    charts_html = ""
+    if has_positions_chart or has_points_chart:
+        pos_img_html = (
+            """
+            <div style="margin-bottom: 14px;">
+              <div style="color: #38bdf8; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-bottom: 6px;">🏁 Lugares vs Carreras</div>
+              <img src="cid:session_positions_chart" alt="Gráfica de Lugares vs Carreras" width="552" style="width: 100%; max-width: 552px; height: auto; border-radius: 12px; border: 1px solid #1e293b; display: block; margin: 0 auto;" />
+            </div>
+            """
+            if has_positions_chart
+            else ""
+        )
+        pts_img_html = (
+            """
+            <div>
+              <div style="color: #a5b4fc; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-bottom: 6px;">📈 Evolución de Puntos Acumulados</div>
+              <img src="cid:session_points_chart" alt="Gráfica de Puntos Acumulados" width="552" style="width: 100%; max-width: 552px; height: auto; border-radius: 12px; border: 1px solid #1e293b; display: block; margin: 0 auto;" />
+            </div>
+            """
+            if has_points_chart
+            else ""
+        )
+        charts_html = f"""
+        <div style="background-color: #090d16; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 20px;">
+          <h3 style="color: #e2e8f0; font-size: 12px; text-transform: uppercase; margin: 0 0 10px 0;">📉 Gráficas de la Sesión</h3>
+          {pos_img_html}
+          {pts_img_html}
+        </div>
+        """
 
     matches_html = ""
     if template.get("include_matches"):
@@ -742,13 +1564,21 @@ def render_session_email(session: Dict[str, Any], template: Dict[str, Any]) -> t
 
             races_summary_html = ""
             if m.get("races"):
+                all_m_races = m.get("races", [])
+                max_chips = 48
                 race_items = []
-                for r in m.get("races", []):
+                for r in all_m_races[:max_chips]:
                     r_winner = next((rs for rs in r.get("scores", []) if rs.get("position") == 1), None)
                     w_txt = f" · 🥇 {r_winner.get('player_nickname') or r_winner.get('player_name')}" if r_winner else ""
                     race_items.append(
                         f'<span style="display:inline-block; margin: 2px 3px; padding: 3px 7px; border-radius: 6px; background-color: #0f172a; border: 1px solid #1e293b; font-size: 10px; color: #cbd5e1;">'
                         f'<strong style="color:#38bdf8;">C{r.get("race_number")}:</strong> {r.get("track_name")}{w_txt}</span>'
+                    )
+                if len(all_m_races) > max_chips:
+                    extra_cnt = len(all_m_races) - max_chips
+                    race_items.append(
+                        f'<span style="display:inline-block; margin: 2px 3px; padding: 3px 8px; border-radius: 6px; background-color: rgba(99,102,241,0.15); border: 1px solid rgba(99,102,241,0.35); font-size: 10px; color: #a5b4fc; font-weight: 700;">'
+                        f'+ {extra_cnt} carreras más (ver gráfica arriba)</span>'
                     )
                 races_summary_html = f'<div style="padding: 8px 12px; border-top: 1px solid #14203d; background-color: #080e1f;">{" ".join(race_items)}</div>'
 
@@ -807,20 +1637,21 @@ def render_session_email(session: Dict[str, Any], template: Dict[str, Any]) -> t
               {template.get('intro_text', 'Resultados oficiales de la sesión:')}
             </p>
 
+            {player_card_html}
+
             {podium_html}
 
             {f'''
             <div style="background-color: #090d16; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 20px;">
-              <h3 style="color: #e2e8f0; font-size: 12px; text-transform: uppercase; margin: 0 0 10px 0;">📊 Tabla de Puntuaciones</h3>
+              <h3 style="color: #e2e8f0; font-size: 12px; text-transform: uppercase; margin: 0 0 10px 0;">📊 Tabla de Puntuaciones & Skill Elo</h3>
               <table border="0" cellpadding="0" cellspacing="0" width="100%">
                 <thead>
-                  <tr style="border-bottom: 1px solid #1e293b; color: #64748b; font-size: 11px; text-transform: uppercase;">
-                    <th style="padding: 6px 10px; text-align: center; width: 36px;">Pos</th>
-                    <th style="padding: 6px 10px; text-align: left;">Jugador</th>
-                    <th style="padding: 6px 8px; text-align: center;">Vic</th>
-                    <th style="padding: 6px 8px; text-align: center;">Partidas</th>
-                    <th style="padding: 6px 8px; text-align: center; color: #38bdf8;">Carreras</th>
-                    <th style="padding: 6px 12px; text-align: right;">Puntos</th>
+                  <tr style="border-bottom: 1px solid #1e293b; color: #64748b; font-size: 10px; text-transform: uppercase;">
+                    <th style="padding: 6px 6px; text-align: center; width: 32px;">Pos</th>
+                    <th style="padding: 6px 6px; text-align: left;">Jugador</th>
+                    <th style="padding: 6px 6px; text-align: center; color: #818cf8;">Rating</th>
+                    <th style="padding: 6px 6px; text-align: center; color: #c084fc;">Skill Elo</th>
+                    <th style="padding: 6px 8px; text-align: right;">Puntos</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -829,6 +1660,8 @@ def render_session_email(session: Dict[str, Any], template: Dict[str, Any]) -> t
               </table>
             </div>
             ''' if template.get("include_standings") else ''}
+
+            {charts_html}
 
             {f'''
             <h3 style="color: #e2e8f0; font-size: 12px; text-transform: uppercase; margin: 0 0 10px 0;">📜 Historial de Partidas</h3>
@@ -845,7 +1678,15 @@ def render_session_email(session: Dict[str, Any], template: Dict[str, Any]) -> t
     </html>
     """
 
-    plain = f"Resultados de Sesión: {session['title']} ({total_session_races} carreras disputadas)\n" + "\n".join([f"{st['name']}: {st['total_score']} pts ({st['wins']} vic · {st.get('races_played', st['matches_played'])} carreras)" for st in standings])
+    plain_lines = [f"Resultados de Sesión: {session['title']} ({total_session_races} carreras disputadas)"]
+    for st in standings:
+        pid = int(st.get("player_id", -1))
+        r_info = elo_after.get(pid)
+        elo_txt = f" | Rating {float(r_info['rating']):.1f} | Elo {int(round(r_info['skill_elo']))}" if r_info else ""
+        plain_lines.append(
+            f"{st['name']}: {st['total_score']} pts ({st['wins']} vic · {st.get('races_played', st['matches_played'])} carreras){elo_txt}"
+        )
+    plain = "\n".join(plain_lines)
     return html, plain
 
 

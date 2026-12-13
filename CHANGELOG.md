@@ -2,6 +2,15 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.5.0] - 2026-12-13
+### 📧 Correos de Sesión con Elo, Gráficas y Tarjeta de Jugador Personalizada
+- **Skill Elo y Leaderboard Rating en correos de sesión:** La tabla de resultados y el podio ahora muestran el **Rating Global**, **Skill Elo** y el delta (`+/-`) obtenido tras la sesión.
+- **Gráficas embebidas de la sesión:** Se generan e incrustan automáticamente las gráficas de **Lugares vs Carreras** (eje invertido 1º arriba a 12º abajo con zona de podio) y **Evolución de Puntos Acumulados**.
+- **Tarjeta de Jugador personalizada por destinatario:** Cada participante recibe su propia **Tarjeta de Jugador** con avatar, rango global, Rating, Skill Elo, PPR, desglose de los 3 pilares, logros, títulos exclusivos y sus mejores pistas.
+- **Botón "Reenviar Mail" en sesiones:** Nuevo endpoint `POST /api/sessions/{session_id}/resend-email` y botón **📧 Reenviar Mail** tanto en el detalle de cada sesión como en las tarjetas de sesiones finalizadas.
+
+---
+
 ## [1.4.3] - 2026-12-12
 ### 🏁 Soporte para Maratón de 96 Carreras en Mario Kart 8 Deluxe
 - **Opción de `96 carreras` en carreras VS (`Torneo / Copa Completa`):** Ahora es posible configurar y capturar torneos completos de las 96 pistas del juego base + Pase de Pistas Extras.
