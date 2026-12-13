@@ -2,6 +2,14 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.4.3] - 2026-12-12
+### 🏁 Soporte para Maratón de 96 Carreras en Mario Kart 8 Deluxe
+- **Opción de `96 carreras` en carreras VS (`Torneo / Copa Completa`):** Ahora es posible configurar y capturar torneos completos de las 96 pistas del juego base + Pase de Pistas Extras.
+- **Migración automática de reglas en DB existente:** `init_db()` detecta y sincroniza nuevas opciones en `rule_settings` automáticamente al iniciar sin perder datos previos.
+- **Documentación del Rating actualizada:** Se incluyó la referencia de peso relativo para `96 carreras` (`9.80`, `4.90×` vs 4 carreras).
+
+---
+
 ## [1.4.2] - 2026-12-08
 ### 🔍 Búsqueda Sin Acentos y Descarte Automático en Modo Aleatorio
 - **Búsqueda insensible a acentos (`normalizeSearchText`):** Todos los buscadores de pistas/copas (Selector de Pistas en Modo Captura, buscador de TILE 06 y Spotlight `⌘K`) ahora tratan igual `a`/`á`, `e`/`é`, `i`/`í`, `o`/`ó`, `u`/`ú` y `n`/`ñ`.

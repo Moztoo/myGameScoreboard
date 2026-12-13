@@ -60,9 +60,10 @@ def test_games_seeded_with_mario_kart_8():
     clase_rule = next(r for r in mk8["rule_settings"] if r["id"] == "clase")
     assert "Carrera espejo" in clase_rule["options"]
 
-    # Check 24 carreras is in 'carreras'
+    # Check 24 carreras and 96 carreras are in 'carreras'
     carreras_rule = next(r for r in mk8["rule_settings"] if r["id"] == "carreras")
     assert "24 carreras" in carreras_rule["options"]
+    assert "96 carreras" in carreras_rule["options"]
 
 
 def test_player_creation_and_avatar_upload():
@@ -550,8 +551,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.4.2"
-    assert "1.4.2" in cl_data["changelog"]
+    assert cl_data["version"] == "1.4.3"
+    assert "1.4.3" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -797,3 +798,31 @@ def test_achievements_and_exclusive_stealable_titles():
     gabo_card = next(x for x in players_res if x["id"] == p2["id"])
     assert gabo_card["achievements_summary"]["unlocked_count"] >= 4
     assert any(t["id"] == "reigning_champ" for t in gabo_card["exclusive_titles"])
+
+
+def test_mario_kart_96_races_support_and_db_upgrade():
+    """Verify 96 carreras is parsed accurately and init_db upgrades older DBs missing the option."""
+    import json
+    from database import get_db_connection, get_match_race_count, init_db
+
+    assert get_match_race_count({"carreras": "96 carreras"}, "Torneo / Copa Completa") == 96
+
+    # Simulate an existing DB where mario_kart_8 rule_settings only goes up to 48 carreras
+    conn = get_db_connection()
+    row = conn.execute("SELECT rule_settings_json FROM games WHERE id = 'mario_kart_8'").fetchone()
+    rules = json.loads(row["rule_settings_json"])
+    for r in rules:
+        if r.get("id") == "carreras":
+            r["options"] = [o for o in r["options"] if o != "96 carreras"]
+    conn.execute("UPDATE games SET rule_settings_json = ? WHERE id = 'mario_kart_8'", (json.dumps(rules),))
+    conn.commit()
+    conn.close()
+
+    # Running init_db should automatically restore "96 carreras"
+    init_db()
+
+    res = client.get("/api/games")
+    assert res.status_code == 200
+    mk8 = next(g for g in res.json() if g["id"] == "mario_kart_8")
+    carreras_rule = next(r for r in mk8["rule_settings"] if r["id"] == "carreras")
+    assert "96 carreras" in carreras_rule["options"]

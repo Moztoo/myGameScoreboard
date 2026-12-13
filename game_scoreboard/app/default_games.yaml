@@ -93,6 +93,7 @@ games:
           - "24 carreras"
           - "32 carreras"
           - "48 carreras"
+          - "96 carreras"
       - id: "equipos"
         name: "Equipos"
         type: "select"

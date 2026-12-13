@@ -249,16 +249,33 @@ def init_db():
                             existing_rules = json.loads(row["rule_settings_json"] or "[]")
                             existing_metrics = json.loads(row["player_metrics_json"] or "[]")
                             has_dynamic = any("match_types" in r for r in existing_rules if isinstance(r, dict))
+                            new_rules = g.get("rule_settings", [])
                             new_metrics = g.get("player_metrics", [])
                             old_char_cnt = len(existing_metrics[0].get("options", [])) if existing_metrics and isinstance(existing_metrics[0], dict) else 0
                             new_char_cnt = len(new_metrics[0].get("options", [])) if new_metrics and isinstance(new_metrics[0], dict) else 0
-                            if not has_dynamic or new_char_cnt > old_char_cnt:
+                            existing_rules_by_id = {
+                                r.get("id"): r for r in existing_rules if isinstance(r, dict) and r.get("id")
+                            }
+                            rules_outdated = False
+                            for nr in new_rules:
+                                if not isinstance(nr, dict) or not nr.get("id"):
+                                    continue
+                                er = existing_rules_by_id.get(nr["id"])
+                                if not er:
+                                    rules_outdated = True
+                                    break
+                                new_opts = nr.get("options") or []
+                                old_opts = er.get("options") or []
+                                if any(opt not in old_opts for opt in new_opts):
+                                    rules_outdated = True
+                                    break
+                            if not has_dynamic or new_char_cnt > old_char_cnt or rules_outdated:
                                 cursor.execute("""
                                 UPDATE games SET match_types_json = ?, rule_settings_json = ?, player_metrics_json = ?
                                 WHERE id = ?
                                 """, (
                                     json.dumps(g.get("match_types", [])),
-                                    json.dumps(g.get("rule_settings", [])),
+                                    json.dumps(new_rules),
                                     json.dumps(new_metrics),
                                     g["id"]
                                 ))
