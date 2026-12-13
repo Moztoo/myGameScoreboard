@@ -551,8 +551,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.5.0"
-    assert "1.5.0" in cl_data["changelog"]
+    assert cl_data["version"] == "1.5.1"
+    assert "1.5.1" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -902,6 +902,9 @@ def test_session_email_elo_charts_player_card_and_resend_mocked():
     assert "p1@example.test" in by_email
     assert "p2@example.test" in by_email
 
+    match_id = m_res.json()["id"]
+    match_chart_cid = f"match_{match_id}_positions_chart"
+
     for em, expected_name in [("p1@example.test", "Piloto Uno"), ("p2@example.test", "Piloto Dos")]:
         call = by_email[em]
         html = call["html_body"]
@@ -911,8 +914,9 @@ def test_session_email_elo_charts_player_card_and_resend_mocked():
         assert expected_name in html
         assert "Skill Elo" in html
         assert "Rating" in html
-        assert "cid:session_positions_chart" in html
+        assert f"cid:{match_chart_cid}" in html
+        assert "C1:</strong>" not in html  # Race chips replaced by per-match plot
         assert "cid:session_points_chart" in html
-        assert "session_positions_chart" in imgs and imgs["session_positions_chart"].exists()
+        assert match_chart_cid in imgs and imgs[match_chart_cid].exists()
         assert "session_points_chart" in imgs and imgs["session_points_chart"].exists()
         assert call["trigger_type"] == "manual_resend"

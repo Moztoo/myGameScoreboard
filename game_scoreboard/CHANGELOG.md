@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.5.1] - 2026-12-13
+### 📈 Gráfica de Lugares vs Carreras Directo en Cada Partida del Correo
+- **Reemplazo de lista de chips de carreras por gráfica:** Dentro de cada tarjeta de partida en el correo de sesión, se reemplazó la lista extensa de chips (`C1..C48`) por la gráfica embebida de **Lugares vs Carreras** de esa partida.
+- **Sin duplicación:** La sección de gráficas de la sesión mantiene la **Evolución de Puntos Acumulados** mientras cada partida muestra su propio plot de posiciones.
+
+---
+
 ## [1.5.0] - 2026-12-13
 ### 📧 Correos de Sesión con Elo, Gráficas y Tarjeta de Jugador Personalizada
 - **Skill Elo y Leaderboard Rating en correos de sesión:** La tabla de resultados y el podio ahora muestran el **Rating Global**, **Skill Elo** y el delta (`+/-`) obtenido tras la sesión.

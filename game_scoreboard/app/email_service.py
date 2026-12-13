@@ -697,7 +697,11 @@ def _collect_session_races_flat(session: Dict[str, Any]) -> Tuple[List[Dict[str,
     return flat_races, match_boundaries
 
 
-def generate_session_positions_chart_image(session: Dict[str, Any]) -> Optional[Path]:
+def generate_session_positions_chart_image(
+    session: Dict[str, Any],
+    out_filename: Optional[str] = None,
+    title_prefix: str = "Lugares vs Carreras",
+) -> Optional[Path]:
     """Generate dark-mode 'Lugares vs Carreras' chart (inverted Y-axis: 1º top -> 12º bottom) using Pillow."""
     flat_races, match_boundaries = _collect_session_races_flat(session)
     if not flat_races:
@@ -744,7 +748,7 @@ def generate_session_positions_chart_image(session: Dict[str, Any]) -> Optional[
 
         # Header title
         n_races = len(flat_races)
-        draw.text((pad_left, 18), f"Lugares vs Carreras ({n_races} carreras)", fill="#f8fafc", font=font_title)
+        draw.text((pad_left, 18), f"{title_prefix} ({n_races} carreras)", fill="#f8fafc", font=font_title)
         draw.text((pad_left, 42), "Posicion obtenida en cada carrera (1o arriba = mejor)", fill="#94a3b8", font=font_sub)
 
         # Plot background
@@ -832,12 +836,31 @@ def generate_session_positions_chart_image(session: Dict[str, Any]) -> Optional[
         for i in tick_indices:
             draw.text((xs[i] - 10, h - pad_bottom + 12), f"C{i + 1}", fill="#94a3b8", font=font_axis)
 
-        out_path = DATA_DIR / f"cache_session_{session.get('id', 'latest')}_positions.png"
+        out_path = DATA_DIR / (out_filename or f"cache_session_{session.get('id', 'latest')}_positions.png")
         img.save(out_path, "PNG", optimize=True)
         return out_path
     except Exception as e:
         print(f"[EmailService] Could not generate session positions chart: {e}")
         return None
+
+
+def generate_match_positions_chart_image(match: Dict[str, Any], session: Dict[str, Any]) -> Optional[Path]:
+    """Generate a per-match 'Lugares vs Carreras' plot to embed inside each match card."""
+    if not match.get("races"):
+        return None
+    pseudo_session = {
+        "id": session.get("id", "latest"),
+        "players": session.get("players", []),
+        "standings": session.get("standings", []),
+        "matches": [match],
+    }
+    m_id = match.get("id") or match.get("match_number") or 1
+    m_num = match.get("match_number") or 1
+    return generate_session_positions_chart_image(
+        pseudo_session,
+        out_filename=f"cache_match_{m_id}_positions.png",
+        title_prefix=f"Partida #{m_num} - Lugares vs Carreras",
+    )
 
 
 def generate_session_points_chart_image(session: Dict[str, Any]) -> Optional[Path]:
@@ -1209,14 +1232,29 @@ def send_session_summary_emails(
     except Exception:
         pass
 
-    # Pre-compute shared Elo context & session chart images once
+    # Pre-compute shared Elo context & session/match chart images once
     elo_ctx = _compute_session_elo_context(session)
-    positions_chart = generate_session_positions_chart_image(session)
     points_chart = generate_session_points_chart_image(session)
 
     shared_images: Dict[str, Path] = {}
-    if positions_chart and positions_chart.exists():
-        shared_images["session_positions_chart"] = positions_chart
+    match_position_cids: Dict[int, str] = {}
+
+    if template.get("include_matches", 1):
+        for m in session.get("matches", []):
+            if m.get("races"):
+                m_key = int(m.get("id") or m.get("match_number") or 0)
+                m_chart = generate_match_positions_chart_image(m, session)
+                if m_chart and m_chart.exists():
+                    cid_key = f"match_{m_key}_positions_chart"
+                    shared_images[cid_key] = m_chart
+                    match_position_cids[m_key] = cid_key
+
+    # Fallback session-wide positions chart only if matches section is disabled
+    if not match_position_cids:
+        positions_chart = generate_session_positions_chart_image(session)
+        if positions_chart and positions_chart.exists():
+            shared_images["session_positions_chart"] = positions_chart
+
     if points_chart and points_chart.exists():
         shared_images["session_points_chart"] = points_chart
 
@@ -1251,6 +1289,7 @@ def send_session_summary_emails(
             player_card_html=player_card_html,
             has_positions_chart="session_positions_chart" in per_recipient_images,
             has_points_chart="session_points_chart" in per_recipient_images,
+            match_position_cids=match_position_cids,
         )
 
         send_mime_message(
@@ -1387,6 +1426,7 @@ def render_session_email(
     player_card_html: Optional[str] = None,
     has_positions_chart: bool = False,
     has_points_chart: bool = False,
+    match_position_cids: Optional[Dict[int, str]] = None,
 ) -> tuple:
     """Render HTML and plain text for session summary with Elo ratings, session charts, and optional Player Card."""
     standings_rows = ""
@@ -1564,23 +1604,15 @@ def render_session_email(
 
             races_summary_html = ""
             if m.get("races"):
-                all_m_races = m.get("races", [])
-                max_chips = 48
-                race_items = []
-                for r in all_m_races[:max_chips]:
-                    r_winner = next((rs for rs in r.get("scores", []) if rs.get("position") == 1), None)
-                    w_txt = f" · 🥇 {r_winner.get('player_nickname') or r_winner.get('player_name')}" if r_winner else ""
-                    race_items.append(
-                        f'<span style="display:inline-block; margin: 2px 3px; padding: 3px 7px; border-radius: 6px; background-color: #0f172a; border: 1px solid #1e293b; font-size: 10px; color: #cbd5e1;">'
-                        f'<strong style="color:#38bdf8;">C{r.get("race_number")}:</strong> {r.get("track_name")}{w_txt}</span>'
-                    )
-                if len(all_m_races) > max_chips:
-                    extra_cnt = len(all_m_races) - max_chips
-                    race_items.append(
-                        f'<span style="display:inline-block; margin: 2px 3px; padding: 3px 8px; border-radius: 6px; background-color: rgba(99,102,241,0.15); border: 1px solid rgba(99,102,241,0.35); font-size: 10px; color: #a5b4fc; font-weight: 700;">'
-                        f'+ {extra_cnt} carreras más (ver gráfica arriba)</span>'
-                    )
-                races_summary_html = f'<div style="padding: 8px 12px; border-top: 1px solid #14203d; background-color: #080e1f;">{" ".join(race_items)}</div>'
+                m_key = int(m.get("id") or m.get("match_number") or 0)
+                cid_key = (match_position_cids or {}).get(m_key)
+                if cid_key:
+                    races_summary_html = f"""
+                    <div style="padding: 10px 12px 12px 12px; border-top: 1px solid #14203d; background-color: #080e1f;">
+                      <div style="color: #38bdf8; font-size: 10px; font-weight: 700; text-transform: uppercase; margin-bottom: 6px;">🏁 Lugares vs Carreras ({len(m['races'])} carreras)</div>
+                      <img src="cid:{cid_key}" alt="Gráfica de Lugares vs Carreras - Partida #{m['match_number']}" width="526" style="width: 100%; max-width: 526px; height: auto; border-radius: 10px; border: 1px solid #1e293b; display: block; margin: 0 auto;" />
+                    </div>
+                    """
 
             matches_html += f"""
             <div style="background-color: #0b1329; border: 1px solid #1e293b; border-radius: 14px; margin-bottom: 14px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.25);">
