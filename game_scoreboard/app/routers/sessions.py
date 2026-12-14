@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from typing import List, Dict, Any, Optional
 import json
-from database import get_db_connection, get_match_race_count
+from database import get_db_connection, get_match_race_count, get_match_turn_count
 from models import SessionCreate, SessionUpdate, MatchCreate, MatchScoreInput
 from email_service import trigger_session_finished_automations
 
@@ -61,6 +61,235 @@ def _persist_match_races(cursor, match_id: int, match_data: MatchCreate):
             INSERT INTO match_race_scores (race_id, match_id, player_id, position, points)
             VALUES (?, ?, ?, ?, ?)
             """, (race_id, match_id, rs.player_id, rs.position, rs.points))
+
+
+def _sync_scores_from_turns(match_data: MatchCreate):
+    """If turn-by-turn data is provided, compute running stars/coins totals, per-player stats, and sync match_data.scores."""
+    if not match_data.turns:
+        return
+
+    existing_by_pid = {sc.player_id: sc for sc in match_data.scores}
+    # Gather all participating player IDs
+    pids = set(existing_by_pid.keys())
+    for t in match_data.turns:
+        for ev in t.events:
+            pids.add(ev.player_id)
+        for wpid in (t.minigame_winners or []):
+            pids.add(wpid)
+
+    # Mario Party starts each player with 0 stars and 10 coins
+    running_stars: Dict[int, int] = {pid: 0 for pid in pids}
+    running_coins: Dict[int, int] = {pid: 10 for pid in pids}
+    agg: Dict[int, Dict[str, Any]] = {
+        pid: {
+            "dice_sum": 0,
+            "dice_count": 0,
+            "minigames_won": 0,
+            "items_used": 0,
+            "items_gained": 0,
+            "items_lost": 0,
+            "stars_bought": 0,
+            "stars_stolen": 0,
+            "stars_lost": 0,
+            "hidden_blocks": 0,
+            "jamboree_buddies": 0,
+            "bonus_stars": 0,
+        }
+        for pid in pids
+    }
+
+    sorted_turns = sorted(match_data.turns, key=lambda x: x.turn_number)
+    for t in sorted_turns:
+        winners_set = set(t.minigame_winners or [])
+        mg_coins = int(t.minigame_coins or 0)
+        seen_in_turn = set()
+
+        for ev in t.events:
+            pid = ev.player_id
+            seen_in_turn.add(pid)
+
+            running_stars[pid] = max(0, running_stars[pid] + int(ev.stars_delta or 0))
+            running_coins[pid] = max(0, running_coins[pid] + int(ev.coins_delta or 0))
+
+            won_mg = bool(ev.minigame_won or (pid in winners_set))
+            ev.minigame_won = won_mg
+            if won_mg:
+                if pid not in winners_set:
+                    winners_set.add(pid)
+                running_coins[pid] = max(0, running_coins[pid] + mg_coins)
+                agg[pid]["minigames_won"] += 1
+
+            ev.stars_total = running_stars[pid]
+            ev.coins_total = running_coins[pid]
+
+            if ev.dice_roll and ev.dice_roll > 0:
+                agg[pid]["dice_sum"] += int(ev.dice_roll)
+                agg[pid]["dice_count"] += 1
+            if (ev.item_used or "").strip():
+                agg[pid]["items_used"] += 1
+            if (ev.item_gained or "").strip():
+                agg[pid]["items_gained"] += 1
+            if (ev.item_lost or "").strip():
+                agg[pid]["items_lost"] += 1
+            if ev.bought_star:
+                agg[pid]["stars_bought"] += 1
+            if ev.stole_star:
+                agg[pid]["stars_stolen"] += 1
+            if ev.lost_star:
+                agg[pid]["stars_lost"] += 1
+            if ev.hidden_block:
+                agg[pid]["hidden_blocks"] += 1
+            if ev.jamboree_buddy:
+                agg[pid]["jamboree_buddies"] += 1
+
+        # Also credit minigame winners if they didn't have an explicit event in this turn
+        for wpid in winners_set:
+            if wpid not in seen_in_turn and wpid in running_coins:
+                running_coins[wpid] = max(0, running_coins[wpid] + mg_coins)
+                agg[wpid]["minigames_won"] += 1
+
+        t.minigame_winners = sorted(list(winners_set))
+
+    # Apply bonus stars
+    bonus_list = []
+    for b in (match_data.bonus_stars or []):
+        pid = b.player_id
+        s_cnt = int(b.stars or 1)
+        if pid in running_stars:
+            running_stars[pid] = max(0, running_stars[pid] + s_cnt)
+            agg[pid]["bonus_stars"] += s_cnt
+        bonus_list.append({"type": b.type, "player_id": pid, "stars": s_cnt})
+
+    if match_data.rule_values is None:
+        match_data.rule_values = {}
+    match_data.rule_values["turnos"] = f"{len(sorted_turns)} turnos"
+    if bonus_list:
+        match_data.rule_values["bonus_stars"] = bonus_list
+
+    synced_scores = []
+    for pid in pids:
+        base_metrics = dict(existing_by_pid[pid].metrics) if pid in existing_by_pid and existing_by_pid[pid].metrics else {}
+        st = agg[pid]
+        avg_dice = round(st["dice_sum"] / st["dice_count"], 2) if st["dice_count"] > 0 else 0.0
+        base_metrics.update({
+            "stars": running_stars[pid],
+            "coins": running_coins[pid],
+            "bonus_stars": st["bonus_stars"],
+            "avg_dice": avg_dice,
+            "minigames_won": st["minigames_won"],
+            "items_used": st["items_used"],
+            "items_gained": st["items_gained"],
+            "items_lost": st["items_lost"],
+            "stars_bought": st["stars_bought"],
+            "stars_stolen": st["stars_stolen"],
+            "stars_lost": st["stars_lost"],
+            "hidden_blocks": st["hidden_blocks"],
+            "jamboree_buddies": st["jamboree_buddies"],
+        })
+        synced_scores.append(
+            MatchScoreInput(
+                player_id=pid,
+                score=float(running_stars[pid]),
+                rank_position=1,
+                metrics=base_metrics,
+            )
+        )
+
+    # Sort Mario Party scores by (stars DESC, coins DESC)
+    synced_scores.sort(
+        key=lambda sc: (
+            float(sc.metrics.get("stars", sc.score)),
+            float(sc.metrics.get("coins", 0)),
+        ),
+        reverse=True,
+    )
+    for rank_idx, sc in enumerate(synced_scores, start=1):
+        sc.rank_position = rank_idx
+
+    match_data.scores = synced_scores
+
+
+def _persist_match_turns(cursor, match_id: int, match_data: MatchCreate):
+    """Persist individual board turns and player turn events for a match."""
+    if not match_data.turns:
+        return
+
+    cursor.execute("DELETE FROM match_turns WHERE match_id = ?", (match_id,))
+
+    for idx, t in enumerate(sorted(match_data.turns, key=lambda x: x.turn_number), start=1):
+        t_num = t.turn_number or idx
+        cursor.execute("""
+        INSERT INTO match_turns (
+            match_id, turn_number, minigame_type, minigame_name,
+            minigame_winners_json, minigame_coins, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            match_id,
+            t_num,
+            t.minigame_type or "FFA",
+            t.minigame_name or "",
+            json.dumps(t.minigame_winners or []),
+            int(t.minigame_coins or 0),
+            t.notes or "",
+        ))
+        turn_id = cursor.lastrowid
+
+        for ev_idx, ev in enumerate(t.events, start=1):
+            cursor.execute("""
+            INSERT INTO match_turn_events (
+                turn_id, match_id, player_id, turn_order,
+                dice_roll, space_type, coins_delta, stars_delta,
+                coins_total, stars_total,
+                item_used, item_gained, item_lost,
+                bought_star, stole_star, lost_star,
+                hidden_block, jamboree_buddy, minigame_won, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                turn_id,
+                match_id,
+                ev.player_id,
+                ev.turn_order or ev_idx,
+                int(ev.dice_roll or 0),
+                ev.space_type or "blue",
+                int(ev.coins_delta or 0),
+                int(ev.stars_delta or 0),
+                int(ev.coins_total or 0),
+                int(ev.stars_total or 0),
+                (ev.item_used or "").strip(),
+                (ev.item_gained or "").strip(),
+                (ev.item_lost or "").strip(),
+                1 if ev.bought_star else 0,
+                1 if ev.stole_star else 0,
+                1 if ev.lost_star else 0,
+                1 if ev.hidden_block else 0,
+                1 if ev.jamboree_buddy else 0,
+                1 if ev.minigame_won else 0,
+                (ev.notes or "").strip(),
+            ))
+
+
+def _rank_board_scores_if_needed(is_board_turn: bool, match_data: MatchCreate):
+    """Auto-rank board_turn manual matches by (stars DESC, coins DESC)."""
+    if not is_board_turn or not match_data.scores or match_data.turns:
+        return
+    for sc in match_data.scores:
+        if sc.metrics is None:
+            sc.metrics = {}
+        if "stars" not in sc.metrics:
+            sc.metrics["stars"] = int(sc.score or 0)
+        else:
+            sc.score = float(sc.metrics["stars"])
+        if "coins" not in sc.metrics:
+            sc.metrics["coins"] = 0
+    match_data.scores.sort(
+        key=lambda sc: (
+            float(sc.metrics.get("stars", sc.score)),
+            float(sc.metrics.get("coins", 0)),
+        ),
+        reverse=True,
+    )
+    for rank_idx, sc in enumerate(match_data.scores, start=1):
+        sc.rank_position = rank_idx
 
 
 @router.get("", response_model=List[Dict[str, Any]])
@@ -127,7 +356,7 @@ def get_session(session_id: int):
     cursor = conn.cursor()
 
     cursor.execute("""
-    SELECT s.*, g.name AS game_name, g.icon AS game_icon, g.scoring_type
+    SELECT s.*, g.name AS game_name, g.icon AS game_icon, g.scoring_type, g.game_mode
     FROM sessions s
     JOIN games g ON s.game_id = g.id
     WHERE s.id = ?
@@ -154,8 +383,21 @@ def get_session(session_id: int):
     matches_rows = cursor.fetchall()
 
     matches = []
+    game_mode = session["game_mode"] or "standard"
     # Player score aggregations for session standings
-    player_points = {p["id"]: {"total_score": 0.0, "wins": 0, "podiums": 0, "matches_played": 0, "races_played": 0} for p in players}
+    player_points = {
+        p["id"]: {
+            "total_score": 0.0,
+            "total_stars": 0,
+            "total_coins": 0,
+            "wins": 0,
+            "podiums": 0,
+            "matches_played": 0,
+            "races_played": 0,
+            "turns_played": 0,
+        }
+        for p in players
+    }
 
     for m in matches_rows:
         match_id = m["id"]
@@ -202,6 +444,60 @@ def get_session(session_id: int):
 
         match_races = get_match_race_count(rule_values, m["match_type"], len(races_list))
 
+        # Fetch recorded board turns for this match
+        cursor.execute("""
+        SELECT * FROM match_turns WHERE match_id = ? ORDER BY turn_number ASC, id ASC
+        """, (match_id,))
+        turn_rows = cursor.fetchall()
+        turns_list = []
+        for t_row in turn_rows:
+            t_id = t_row["id"]
+            cursor.execute("""
+            SELECT mte.*, p.name AS player_name, p.nickname AS player_nickname, p.color_hex
+            FROM match_turn_events mte
+            JOIN players p ON mte.player_id = p.id
+            WHERE mte.turn_id = ?
+            ORDER BY mte.turn_order ASC, mte.id ASC
+            """, (t_id,))
+            ev_list = []
+            for ev in cursor.fetchall():
+                ev_list.append({
+                    "id": ev["id"],
+                    "player_id": ev["player_id"],
+                    "player_name": ev["player_name"],
+                    "player_nickname": ev["player_nickname"] or "",
+                    "color_hex": ev["color_hex"],
+                    "turn_order": ev["turn_order"],
+                    "dice_roll": ev["dice_roll"],
+                    "space_type": ev["space_type"],
+                    "coins_delta": ev["coins_delta"],
+                    "stars_delta": ev["stars_delta"],
+                    "coins_total": ev["coins_total"],
+                    "stars_total": ev["stars_total"],
+                    "item_used": ev["item_used"] or "",
+                    "item_gained": ev["item_gained"] or "",
+                    "item_lost": ev["item_lost"] or "",
+                    "bought_star": bool(ev["bought_star"]),
+                    "stole_star": bool(ev["stole_star"]),
+                    "lost_star": bool(ev["lost_star"]),
+                    "hidden_block": bool(ev["hidden_block"]),
+                    "jamboree_buddy": bool(ev["jamboree_buddy"]),
+                    "minigame_won": bool(ev["minigame_won"]),
+                    "notes": ev["notes"] or "",
+                })
+            turns_list.append({
+                "id": t_id,
+                "turn_number": t_row["turn_number"],
+                "minigame_type": t_row["minigame_type"] or "FFA",
+                "minigame_name": t_row["minigame_name"] or "",
+                "minigame_winners": json.loads(t_row["minigame_winners_json"] or "[]"),
+                "minigame_coins": t_row["minigame_coins"] or 0,
+                "notes": t_row["notes"] or "",
+                "events": ev_list,
+            })
+
+        match_turns_count = get_match_turn_count(rule_values, len(turns_list)) if (game_mode == "board_turn" or len(turns_list) > 0) else 0
+
         cursor.execute("""
         SELECT ms.*, p.name AS player_name, p.nickname AS player_nickname, p.avatar_url, p.color_hex
         FROM match_scores ms
@@ -233,8 +529,11 @@ def get_session(session_id: int):
             # Accumulate session standings
             if p_id in player_points:
                 player_points[p_id]["total_score"] += score_val
+                player_points[p_id]["total_stars"] += int(metrics.get("stars", score_val) or 0)
+                player_points[p_id]["total_coins"] += int(metrics.get("coins", 0) or 0)
                 player_points[p_id]["matches_played"] += 1
                 player_points[p_id]["races_played"] += match_races
+                player_points[p_id]["turns_played"] += match_turns_count
                 if rank_val == 1:
                     player_points[p_id]["wins"] += 1
                 if rank_val <= 3:
@@ -247,18 +546,21 @@ def get_session(session_id: int):
             "match_type": m["match_type"],
             "rule_values": rule_values,
             "race_count": match_races,
+            "turn_count": match_turns_count,
             "is_practice": bool(m["is_practice"]),
             "notes": m["notes"] or "",
             "played_at": str(m["played_at"]),
             "scores": scores,
-            "races": races_list
+            "races": races_list,
+            "turns": turns_list,
+            "bonus_stars": rule_values.get("bonus_stars", []),
         })
 
     # Build standings list
     standings = []
     for p in players:
         p_id = p["id"]
-        stats = player_points.get(p_id, {"total_score": 0.0, "wins": 0, "podiums": 0, "matches_played": 0, "races_played": 0})
+        stats = player_points.get(p_id, {"total_score": 0.0, "total_stars": 0, "total_coins": 0, "wins": 0, "podiums": 0, "matches_played": 0, "races_played": 0, "turns_played": 0})
         standings.append({
             "player_id": p_id,
             "name": p["name"],
@@ -266,15 +568,20 @@ def get_session(session_id: int):
             "avatar_url": p["avatar_url"],
             "color_hex": p["color_hex"],
             "total_score": stats["total_score"],
+            "total_stars": stats["total_stars"],
+            "total_coins": stats["total_coins"],
             "wins": stats["wins"],
             "podiums": stats["podiums"],
             "matches_played": stats["matches_played"],
-            "races_played": stats["races_played"]
+            "races_played": stats["races_played"],
+            "turns_played": stats["turns_played"],
         })
 
-    # Sort standings depending on scoring_type
+    # Sort standings depending on scoring_type / game_mode
     scoring_type = session["scoring_type"]
-    if scoring_type == "points_low":
+    if game_mode == "board_turn" or scoring_type == "stars_coins":
+        standings.sort(key=lambda x: (-x["wins"], -x["total_stars"], -x["total_coins"]))
+    elif scoring_type == "points_low":
         standings.sort(key=lambda x: (x["total_score"], -x["wins"]))
     else:
         standings.sort(key=lambda x: (-x["total_score"], -x["wins"]))
@@ -286,6 +593,7 @@ def get_session(session_id: int):
         "game_id": session["game_id"],
         "game_name": session["game_name"],
         "game_icon": session["game_icon"],
+        "game_mode": game_mode,
         "scoring_type": scoring_type,
         "title": session["title"],
         "status": session["status"],
@@ -295,7 +603,8 @@ def get_session(session_id: int):
         "players": players,
         "matches": matches,
         "standings": standings,
-        "total_races": sum(m.get("race_count", 1) for m in matches)
+        "total_races": sum(m.get("race_count", 1) for m in matches),
+        "total_turns": sum(m.get("turn_count", 0) for m in matches),
     }
 
 
@@ -371,7 +680,7 @@ def update_match(match_id: int, match_data: MatchCreate):
     cursor = conn.cursor()
 
     cursor.execute("""
-    SELECT m.session_id, m.match_number, s.game_id, g.name AS game_name
+    SELECT m.session_id, m.match_number, s.game_id, g.name AS game_name, g.game_mode
     FROM matches m
     JOIN sessions s ON m.session_id = s.id
     JOIN games g ON s.game_id = g.id
@@ -384,12 +693,16 @@ def update_match(match_id: int, match_data: MatchCreate):
     session_id = existing["session_id"]
     game_id = (existing["game_id"] or "").lower()
     game_name = (existing["game_name"] or "").lower()
-    is_mario_kart = "mario_kart" in game_id or "mario kart" in game_name or "mariokart" in game_id
+    game_mode = (existing["game_mode"] or "standard").lower()
+    is_mario_kart = game_mode == "racing" or "mario_kart" in game_id or "mario kart" in game_name or "mariokart" in game_id
+    is_board_turn = game_mode == "board_turn" or "mario_party" in game_id or "mario party" in game_name
 
     _sync_scores_from_races(match_data)
+    _sync_scores_from_turns(match_data)
+    _rank_board_scores_if_needed(is_board_turn, match_data)
 
     # Auto-rank Mario Kart matches by score descending
-    if (is_mario_kart or match_data.races) and match_data.scores:
+    if (is_mario_kart or match_data.races) and not match_data.turns and match_data.scores:
         match_data.scores.sort(key=lambda s: s.score, reverse=True)
         for rank_idx, sc in enumerate(match_data.scores, start=1):
             sc.rank_position = rank_idx
@@ -430,6 +743,7 @@ def update_match(match_id: int, match_data: MatchCreate):
         """, (session_id, sc.player_id))
 
     _persist_match_races(cursor, match_id, match_data)
+    _persist_match_turns(cursor, match_id, match_data)
 
     conn.commit()
     conn.close()
@@ -442,7 +756,7 @@ def add_match(session_id: int, match_data: MatchCreate):
     cursor = conn.cursor()
 
     cursor.execute("""
-    SELECT s.id, s.game_id, g.name AS game_name
+    SELECT s.id, s.game_id, g.name AS game_name, g.game_mode
     FROM sessions s
     JOIN games g ON s.game_id = g.id
     WHERE s.id = ?
@@ -454,12 +768,16 @@ def add_match(session_id: int, match_data: MatchCreate):
 
     game_id = (session_row["game_id"] or "").lower()
     game_name = (session_row["game_name"] or "").lower()
-    is_mario_kart = "mario_kart" in game_id or "mario kart" in game_name or "mariokart" in game_id
+    game_mode = (session_row["game_mode"] or "standard").lower()
+    is_mario_kart = game_mode == "racing" or "mario_kart" in game_id or "mario kart" in game_name or "mariokart" in game_id
+    is_board_turn = game_mode == "board_turn" or "mario_party" in game_id or "mario party" in game_name
 
     _sync_scores_from_races(match_data)
+    _sync_scores_from_turns(match_data)
+    _rank_board_scores_if_needed(is_board_turn, match_data)
 
     # Auto-rank Mario Kart matches by score descending
-    if (is_mario_kart or match_data.races) and match_data.scores:
+    if (is_mario_kart or match_data.races) and not match_data.turns and match_data.scores:
         match_data.scores.sort(key=lambda s: s.score, reverse=True)
         for rank_idx, sc in enumerate(match_data.scores, start=1):
             sc.rank_position = rank_idx
@@ -501,6 +819,7 @@ def add_match(session_id: int, match_data: MatchCreate):
         """, (session_id, sc.player_id))
 
     _persist_match_races(cursor, match_id, match_data)
+    _persist_match_turns(cursor, match_id, match_data)
 
     conn.commit()
     conn.close()

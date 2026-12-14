@@ -239,7 +239,7 @@ const OMARCHY_SPOTLIGHT_COMMANDS = [
   { id: 'theme_catppuccin', icon: '🎨', label: 'Tema Omarchy: Catppuccin Mocha', tag: 'THEME', action: () => applyOmarchyTheme('catppuccin', true) },
   { id: 'theme_gruvbox', icon: '🎨', label: 'Tema Omarchy: Gruvbox Dark', tag: 'THEME', action: () => applyOmarchyTheme('gruvbox', true) },
   { id: 'theme_ps5', icon: '🎨', label: 'Tema Omarchy: Obsidian Cyan', tag: 'THEME', action: () => applyOmarchyTheme('sony-ps5', true) },
-  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.5.2)', tag: 'DOCS', action: () => openChangelogModal() }
+  { id: 'changelog', icon: '📋', label: 'Ver Registro de Cambios (Changelog v1.6.0)', tag: 'DOCS', action: () => openChangelogModal() }
 ];
 
 function toggleOmarchySpotlight() {
@@ -482,13 +482,31 @@ async function loadDashboard() {
       renderAdvancedStats(cachedTimelineData);
     }
 
-    // Load Track & Class Performance Analytics
-    let trkUrl = `/api/stats/tracks?include_practice=${includePractice}`;
-    if (selectedGame) trkUrl += `&game_id=${encodeURIComponent(selectedGame)}`;
-    const trkRes = await fetch(getApiUrl(trkUrl));
-    if (trkRes.ok) {
-      const trkData = await trkRes.json();
-      renderClassAndTrackAnalytics(trkData);
+    // Load Track & Class Performance Analytics vs Board Turn Analytics
+    const selectedGameObj = (typeof getGameById === 'function' && selectedGame) ? getGameById(selectedGame) : null;
+    const isBoardGame = typeof isBoardTurnGame === 'function' && isBoardTurnGame(selectedGameObj);
+
+    const racingGrid = document.getElementById('dash-racing-analytics-grid');
+    const boardGrid = document.getElementById('dash-board-analytics-grid');
+    if (racingGrid) racingGrid.classList.toggle('hidden', isBoardGame);
+    if (boardGrid) boardGrid.classList.toggle('hidden', !isBoardGame);
+
+    if (isBoardGame) {
+      let bUrl = `/api/stats/board-analytics?include_practice=${includePractice}`;
+      if (selectedGame) bUrl += `&game_id=${encodeURIComponent(selectedGame)}`;
+      const bRes = await fetch(getApiUrl(bUrl));
+      if (bRes.ok && typeof renderBoardAnalytics === 'function') {
+        const bData = await bRes.json();
+        renderBoardAnalytics(bData);
+      }
+    } else {
+      let trkUrl = `/api/stats/tracks?include_practice=${includePractice}`;
+      if (selectedGame) trkUrl += `&game_id=${encodeURIComponent(selectedGame)}`;
+      const trkRes = await fetch(getApiUrl(trkUrl));
+      if (trkRes.ok) {
+        const trkData = await trkRes.json();
+        renderClassAndTrackAnalytics(trkData);
+      }
     }
 
     // Load Exclusive Stealable Titles
@@ -501,7 +519,9 @@ async function loadDashboard() {
     }
 
     // Load Recent Matches
-    const rmRes = await fetch(getApiUrl('/api/stats/recent_matches?limit=8'));
+    let rmUrl = '/api/stats/recent_matches?limit=8';
+    if (selectedGame) rmUrl += `&game_id=${encodeURIComponent(selectedGame)}`;
+    const rmRes = await fetch(getApiUrl(rmUrl));
     if (rmRes.ok) {
       const recent = await rmRes.json();
       renderRecentMatches(recent);
@@ -1306,6 +1326,19 @@ function renderPodium(leaderboard) {
 }
 
 function renderLeaderboard(data) {
+  const gameSelect = document.getElementById('dash-game-filter');
+  const selectedGameObj = (typeof getGameById === 'function' && gameSelect && gameSelect.value) ? getGameById(gameSelect.value) : null;
+  const isBoardMode = (data && data.length > 0 && data[0].leaderboard_mode === 'board_turn')
+    || (typeof isBoardTurnGame === 'function' && isBoardTurnGame(selectedGameObj));
+
+  if (isBoardMode && typeof renderBoardLeaderboard === 'function') {
+    renderBoardLeaderboard(data);
+    return;
+  }
+  if (typeof restoreStandardLeaderboardHeader === 'function') {
+    restoreStandardLeaderboardHeader();
+  }
+
   const tbody = document.getElementById('leaderboard-body');
   if (!data || data.length === 0) {
     tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-500">Aún no hay partidas registradas con los filtros seleccionados.</td></tr>`;
@@ -2198,6 +2231,8 @@ function renderSessionDetail(s) {
     ? `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">● En Curso</span>`
     : `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">Finalizada</span>`;
 
+  const isBoardSession = s.game_mode === 'board_turn' || s.scoring_type === 'stars_coins' || (s.game_id || '').includes('mario_party');
+
   // Standings rows
   const standingsRows = s.standings.map((st, idx) => {
     const avatarHtml = st.avatar_url
@@ -2218,8 +2253,8 @@ function renderSessionDetail(s) {
         </td>
         <td class="py-2.5 px-4 text-center text-emerald-400 font-bold">${st.wins}</td>
         <td class="py-2.5 px-4 text-center text-slate-400">${st.matches_played}</td>
-        <td class="py-2.5 px-4 text-center text-sky-400 font-semibold">${st.races_played || st.matches_played}</td>
-        <td class="py-2.5 px-4 text-right font-black text-amber-400 text-base">${st.total_score}</td>
+        <td class="py-2.5 px-4 text-center text-sky-400 font-semibold">${isBoardSession ? (st.turns_played || 0) : (st.races_played || st.matches_played)}</td>
+        <td class="py-2.5 px-4 text-right font-black text-amber-400 text-base">${isBoardSession ? `⭐ ${st.total_stars ?? st.total_score} <span class="text-xs text-amber-200 font-semibold">· 🪙 ${st.total_coins ?? 0}</span>` : st.total_score}</td>
       </tr>
     `;
   }).join('');
@@ -2232,19 +2267,24 @@ function renderSessionDetail(s) {
           ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">Práctica</span>`
           : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">Oficial</span>`;
 
-        // Format dynamic rules (like Mario Kart fields from photo)
-        const rulesBadges = Object.entries(m.rule_values || {}).map(([k, v]) => `
-          <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">${k}: <strong class="text-indigo-300">${v}</strong></span>
-        `).join('');
+        // Format dynamic rules (skip bonus_stars array from inline badges)
+        const rulesBadges = Object.entries(m.rule_values || {})
+          .filter(([k]) => k !== 'bonus_stars')
+          .map(([k, v]) => `
+            <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 text-[11px]">${k}: <strong class="text-indigo-300">${v}</strong></span>
+          `).join('');
 
         const scoresTable = m.scores.map(sc => {
           const charOrKart = sc.metrics?.character || sc.metrics?.kart || '';
           const charHtml = charOrKart ? renderCharacterBadgeHtml(charOrKart) : '-';
+          const scoreDisplay = isBoardSession
+            ? `⭐ ${sc.metrics?.stars ?? sc.score} <span class="text-amber-200 font-semibold ml-1">🪙 ${sc.metrics?.coins ?? 0}</span>${sc.metrics?.avg_dice ? ` <span class="text-[10px] text-sky-300 ml-1">🎲${sc.metrics.avg_dice}</span>` : ''}`
+            : `${sc.score} pts`;
           return `
             <tr class="border-b border-slate-800/60 last:border-0">
               <td class="py-2 px-3 font-bold text-slate-300 w-16">${sc.rank_position}º</td>
               <td class="py-2 px-3 font-semibold text-white">${sc.player_nickname || sc.player_name}</td>
-              <td class="py-2 px-3 text-right font-black text-amber-400">${sc.score} pts</td>
+              <td class="py-2 px-3 text-right font-black text-amber-400">${scoreDisplay}</td>
               <td class="py-2 px-3 text-right text-slate-300">${charHtml}</td>
             </tr>
           `;
@@ -2304,17 +2344,26 @@ function renderSessionDetail(s) {
         return `
           <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
-              <div onclick="openCupDetail(${m.id})" class="flex flex-wrap items-center gap-2 cursor-pointer group" title="Ver evolución de la copa carrera a carrera">
+              <div onclick="${isBoardSession ? `openBoardMatchDetailModal(${m.id})` : `openCupDetail(${m.id})`}" class="flex flex-wrap items-center gap-2 cursor-pointer group" title="${isBoardSession ? 'Ver detalle turno a turno' : 'Ver evolución de la copa carrera a carrera'}">
                 <span class="font-black text-indigo-400 group-hover:text-indigo-300 text-sm transition">Partida #${m.match_number}</span>
                 <span class="text-xs text-slate-300 font-semibold">(${m.match_type})</span>
-                ${m.race_count ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/30">🏁 ${m.race_count} carreras</span>` : ''}
+                ${isBoardSession
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">🎲 ${(m.turns && m.turns.length) || m.turn_count || 0} turnos</span>`
+                  : (m.race_count ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/30">🏁 ${m.race_count} carreras</span>` : '')
+                }
                 ${practiceBadge}
               </div>
               <div class="flex items-center gap-1.5">
                 <span class="text-[11px] text-slate-500 mr-1">${new Date(m.played_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-                <button onclick="openCupDetail(${m.id})" class="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition flex items-center gap-1" title="Ver gráficas de evolución de esta copa">
-                  <span>📊</span> Evolución
-                </button>
+                ${isBoardSession ? `
+                  <button onclick="openBoardMatchDetailModal(${m.id})" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-xs font-semibold transition flex items-center gap-1" title="Ver resolución turno a turno">
+                    <span>📜</span> Turno a Turno
+                  </button>
+                ` : `
+                  <button onclick="openCupDetail(${m.id})" class="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition flex items-center gap-1" title="Ver gráficas de evolución de esta copa">
+                    <span>📊</span> Evolución
+                  </button>
+                `}
                 <button onclick="openEditMatchModal(${m.id})" class="px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition flex items-center gap-1" title="Editar partida">
                   <span>✏️</span> Editar
                 </button>
@@ -2404,7 +2453,7 @@ function renderSessionDetail(s) {
         <h3 class="text-sm font-bold text-white flex items-center gap-2">
           <span>📊</span> Tabla de Puntuación de la Sesión
         </h3>
-        <span class="text-xs text-slate-400">${s.matches.length} partidas registradas${s.total_races ? ` · 🏁 ${s.total_races} carreras` : ''}</span>
+        <span class="text-xs text-slate-400">${s.matches.length} partidas registradas${isBoardSession ? (s.total_turns ? ` · 🎲 ${s.total_turns} turnos` : '') : (s.total_races ? ` · 🏁 ${s.total_races} carreras` : '')}</span>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs text-slate-300">
@@ -2414,8 +2463,8 @@ function renderSessionDetail(s) {
               <th class="py-2.5 px-4">Jugador</th>
               <th class="py-2.5 px-4 text-center">Victorias 🥇</th>
               <th class="py-2.5 px-4 text-center">Partidas</th>
-              <th class="py-2.5 px-4 text-center">Carreras 🏁</th>
-              <th class="py-2.5 px-4 text-right">Puntos Totales</th>
+              <th class="py-2.5 px-4 text-center">${isBoardSession ? 'Turnos 🎲' : 'Carreras 🏁'}</th>
+              <th class="py-2.5 px-4 text-right">${isBoardSession ? 'Estrellas / Monedas' : 'Puntos Totales'}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/60">
@@ -2792,9 +2841,11 @@ function getPointsForPosition(position) {
 function showMatchModalStep(stepName) {
   const sConfig = document.getElementById('match-step-config');
   const sCapture = document.getElementById('match-step-capture');
+  const sBoardCapture = document.getElementById('match-step-board-capture');
   const sFinished = document.getElementById('match-step-finished');
   if (sConfig) sConfig.classList.toggle('hidden', stepName !== 'config');
   if (sCapture) sCapture.classList.toggle('hidden', stepName !== 'capture');
+  if (sBoardCapture) sBoardCapture.classList.toggle('hidden', stepName !== 'board_capture');
   if (sFinished) sFinished.classList.toggle('hidden', stepName !== 'finished');
 }
 
@@ -3220,6 +3271,20 @@ async function prepareMatchModalBase(session, initialMatchType = null, initialRu
   renderDynamicGameRules(initialRules);
   showMatchModalStep('config');
 
+  const captureBtn = document.getElementById('btn-start-capture-mode');
+  if (captureBtn) {
+    if (typeof isBoardTurnGame === 'function' && isBoardTurnGame(game)) {
+      captureBtn.innerHTML = `<span>🎲</span> Iniciar Modo Captura (Turno a Turno) →`;
+      captureBtn.classList.remove('hidden');
+    } else if (isMarioKartGame(game) || game.game_mode === 'racing') {
+      captureBtn.innerHTML = `<span>🎮</span> Iniciar Modo Captura (Carrera por Carrera) →`;
+      captureBtn.classList.remove('hidden');
+    } else {
+      captureBtn.innerHTML = `<span>🎮</span> Iniciar Modo Captura →`;
+      captureBtn.classList.remove('hidden');
+    }
+  }
+
   return game;
 }
 
@@ -3367,6 +3432,10 @@ function computeAutoTracksForConfig(matchType, ruleValues, totalRaces) {
 
 function startCaptureMode() {
   if (!currentRecordingSession) return;
+  if (typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame) && typeof startBoardCaptureMode === 'function') {
+    startBoardCaptureMode();
+    return;
+  }
   if (currentSelectedPlayerIds.size === 0) {
     showToast('Selecciona al menos un jugador participante antes de iniciar la captura', 'error');
     return;
@@ -4643,33 +4712,51 @@ async function loadGames() {
 
       const rulesCount = (g.rule_settings || []).length;
 
+      const modeLabels = {
+        board_turn: { label: '🎲 Turno a Turno', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
+        racing: { label: '🏎️ Carrera x Carrera', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+        standard: { label: '🎮 Estándar', cls: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' },
+      };
+      const modeBadge = modeLabels[g.game_mode] || modeLabels.standard;
+
       return `
-        <div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4 shadow-sm">
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <span class="text-3xl">${g.icon}</span>
-              <div>
-                <h4 class="font-bold text-white text-base">${g.name}</h4>
-                <div class="text-xs text-indigo-400 font-mono">${g.id}</div>
+        <div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4 shadow-sm flex flex-col justify-between">
+          <div class="space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span class="text-3xl">${g.icon}</span>
+                <div>
+                  <h4 class="font-bold text-white text-base">${g.name}</h4>
+                  <div class="text-xs text-indigo-400 font-mono">${g.id}</div>
+                </div>
               </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${modeBadge.cls}">
+                ${modeBadge.label}
+              </span>
             </div>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase">
-              ${g.scoring_type}
-            </span>
+
+            <p class="text-xs text-slate-400 leading-relaxed">${g.description || 'Sin descripción'}</p>
+
+            <div class="space-y-1.5 pt-2 border-t border-slate-800">
+              <div class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Modos de Partida</div>
+              <div class="flex flex-wrap gap-1.5">${matchTypes || '<span class="text-xs text-slate-500">Normal</span>'}</div>
+            </div>
+
+            ${rulesCount > 0 ? `
+              <div class="text-[11px] text-amber-400 font-medium">
+                ⚙️ ${rulesCount} parámetros de configuración (ej. ${g.rule_settings.map(r => r.name).slice(0, 3).join(', ')}...)
+              </div>
+            ` : ''}
           </div>
 
-          <p class="text-xs text-slate-400 leading-relaxed">${g.description || 'Sin descripción'}</p>
-
-          <div class="space-y-1.5 pt-2 border-t border-slate-800">
-            <div class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Modos de Partida</div>
-            <div class="flex flex-wrap gap-1.5">${matchTypes || '<span class="text-xs text-slate-500">Normal</span>'}</div>
+          <div class="flex items-center gap-2 pt-3 border-t border-slate-800/80">
+            <button type="button" onclick="openGameLeaderboard('${g.id}')" class="flex-1 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold transition flex items-center justify-center gap-1.5">
+              <span>🏆</span> Leaderboard
+            </button>
+            <button type="button" onclick="startNewSessionForGame('${g.id}')" class="flex-1 px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-200 text-xs font-bold transition flex items-center justify-center gap-1.5">
+              <span>🚀</span> Nueva Sesión
+            </button>
           </div>
-
-          ${rulesCount > 0 ? `
-            <div class="text-[11px] text-amber-400 font-medium">
-              ⚙️ ${rulesCount} parámetros de configuración (ej. ${g.rule_settings.map(r => r.name).slice(0, 3).join(', ')}...)
-            </div>
-          ` : ''}
         </div>
       `;
     }).join('');
@@ -4688,9 +4775,25 @@ async function handleCreateGame(e) {
   const icon = document.getElementById('game-icon').value;
   const id = document.getElementById('game-id').value.trim().toLowerCase().replace(/\s+/g, '_');
   const name = document.getElementById('game-name').value;
+  const game_mode = document.getElementById('game-mode-select')?.value || 'standard';
   const scoring_type = document.getElementById('game-scoring-type').value;
   const match_types_str = document.getElementById('game-match-types').value;
   const match_types = match_types_str.split(',').map(s => s.trim()).filter(Boolean);
+  const description = document.getElementById('game-description')?.value.trim() || '';
+  const charsStr = document.getElementById('game-characters')?.value.trim() || '';
+  const charOptions = charsStr ? charsStr.split(',').map(s => s.trim()).filter(Boolean) : [];
+
+  const player_metrics = [];
+  if (charOptions.length > 0) {
+    player_metrics.push({ id: 'character', name: 'Personaje', type: 'select', options: charOptions });
+  }
+  if (game_mode === 'board_turn') {
+    if (charOptions.length === 0) {
+      player_metrics.push({ id: 'character', name: 'Personaje', type: 'string' });
+    }
+    player_metrics.push({ id: 'stars', name: 'Estrellas ⭐', type: 'number' });
+    player_metrics.push({ id: 'coins', name: 'Monedas 🪙', type: 'number' });
+  }
 
   try {
     const res = await fetch(getApiUrl('/api/games'), {
@@ -4700,8 +4803,11 @@ async function handleCreateGame(e) {
         id,
         name,
         icon,
+        description,
+        game_mode,
         scoring_type,
         match_types,
+        player_metrics,
         default_points_system: [10, 6, 4, 2, 1]
       })
     });
@@ -4709,6 +4815,8 @@ async function handleCreateGame(e) {
     if (res.ok) {
       document.getElementById('game-id').value = '';
       document.getElementById('game-name').value = '';
+      if (document.getElementById('game-description')) document.getElementById('game-description').value = '';
+      if (document.getElementById('game-characters')) document.getElementById('game-characters').value = '';
       showToast('¡Videojuego agregado al catálogo!', 'success');
       cachedGames = [];
       loadGames();

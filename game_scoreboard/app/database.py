@@ -54,6 +54,27 @@ def ensure_directories():
     AVATARS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def get_match_turn_count(rule_values: Any, recorded_turns_count: int = 0) -> int:
+    """Extract the number of turns played in a board-turn match."""
+    if recorded_turns_count and recorded_turns_count > 0:
+        return int(recorded_turns_count)
+
+    if isinstance(rule_values, str):
+        try:
+            rule_values = json.loads(rule_values)
+        except Exception:
+            rule_values = {}
+    elif not isinstance(rule_values, dict):
+        rule_values = {}
+
+    turnos_val = rule_values.get("turnos") or rule_values.get("turns")
+    if turnos_val:
+        m = re.search(r'\d+', str(turnos_val))
+        if m:
+            return int(m.group(0))
+    return 10
+
+
 def get_db_connection() -> sqlite3.Connection:
     """Get a SQLite connection with row_factory and WAL mode."""
     ensure_directories()
@@ -61,6 +82,8 @@ def get_db_connection() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
     return conn
 
 
@@ -76,6 +99,7 @@ def init_db():
         name TEXT NOT NULL,
         icon TEXT NOT NULL DEFAULT '🎮',
         description TEXT,
+        game_mode TEXT NOT NULL DEFAULT 'standard',
         scoring_type TEXT NOT NULL DEFAULT 'points_high',
         default_points_system_json TEXT,
         match_types_json TEXT,
@@ -171,6 +195,52 @@ def init_db():
     CREATE INDEX IF NOT EXISTS idx_match_race_scores_match ON match_race_scores(match_id);
     CREATE INDEX IF NOT EXISTS idx_match_race_scores_player ON match_race_scores(player_id);
 
+    CREATE TABLE IF NOT EXISTS match_turns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        match_id INTEGER NOT NULL,
+        turn_number INTEGER NOT NULL,
+        minigame_type TEXT DEFAULT 'FFA',
+        minigame_name TEXT DEFAULT '',
+        minigame_winners_json TEXT DEFAULT '[]',
+        minigame_coins INTEGER NOT NULL DEFAULT 10,
+        notes TEXT DEFAULT '',
+        played_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS match_turn_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        turn_id INTEGER NOT NULL,
+        match_id INTEGER NOT NULL,
+        player_id INTEGER NOT NULL,
+        turn_order INTEGER NOT NULL DEFAULT 1,
+        dice_roll INTEGER NOT NULL DEFAULT 0,
+        space_type TEXT NOT NULL DEFAULT 'blue',
+        coins_delta INTEGER NOT NULL DEFAULT 0,
+        stars_delta INTEGER NOT NULL DEFAULT 0,
+        coins_total INTEGER NOT NULL DEFAULT 0,
+        stars_total INTEGER NOT NULL DEFAULT 0,
+        item_used TEXT DEFAULT '',
+        item_gained TEXT DEFAULT '',
+        item_lost TEXT DEFAULT '',
+        bought_star INTEGER NOT NULL DEFAULT 0,
+        stole_star INTEGER NOT NULL DEFAULT 0,
+        lost_star INTEGER NOT NULL DEFAULT 0,
+        hidden_block INTEGER NOT NULL DEFAULT 0,
+        jamboree_buddy INTEGER NOT NULL DEFAULT 0,
+        minigame_won INTEGER NOT NULL DEFAULT 0,
+        notes TEXT DEFAULT '',
+        FOREIGN KEY (turn_id) REFERENCES match_turns(id) ON DELETE CASCADE,
+        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
+        FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_match_turns_match ON match_turns(match_id);
+    CREATE INDEX IF NOT EXISTS idx_match_turn_events_turn ON match_turn_events(turn_id);
+    CREATE INDEX IF NOT EXISTS idx_match_turn_events_match ON match_turn_events(match_id);
+    CREATE INDEX IF NOT EXISTS idx_match_turn_events_player ON match_turn_events(player_id);
+    CREATE INDEX IF NOT EXISTS idx_match_turn_events_space ON match_turn_events(space_type);
+
     CREATE TABLE IF NOT EXISTS email_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         recipient TEXT NOT NULL,
@@ -213,7 +283,22 @@ def init_db():
     """)
     conn.commit()
 
-    # Seed default games if table is empty, or upgrade rule_settings for dynamic match types
+    # Migration: Ensure game_mode column exists in games table
+    try:
+        cursor.execute("ALTER TABLE games ADD COLUMN game_mode TEXT NOT NULL DEFAULT 'standard'")
+        conn.commit()
+    except Exception:
+        pass
+
+    # Backfill game_mode for known game families if still 'standard'
+    try:
+        cursor.execute("UPDATE games SET game_mode = 'racing' WHERE (id LIKE '%mario_kart%' OR lower(name) LIKE '%mario kart%') AND (game_mode IS NULL OR game_mode = 'standard')")
+        cursor.execute("UPDATE games SET game_mode = 'board_turn' WHERE (id LIKE '%mario_party%' OR lower(name) LIKE '%mario party%') AND (game_mode IS NULL OR game_mode = 'standard')")
+        conn.commit()
+    except Exception:
+        pass
+
+    # Seed default games if table is empty, or insert missing / upgrade existing default games
     cursor.execute("SELECT COUNT(*) AS cnt FROM games")
     count = cursor.fetchone()["cnt"]
     if DEFAULT_GAMES_PATH.exists():
@@ -224,15 +309,16 @@ def init_db():
                 for g in games_list:
                     cursor.execute("""
                     INSERT INTO games (
-                        id, name, icon, description, scoring_type,
+                        id, name, icon, description, game_mode, scoring_type,
                         default_points_system_json, match_types_json,
                         rule_settings_json, player_metrics_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (
                         g["id"],
                         g["name"],
                         g.get("icon", "🎮"),
                         g.get("description", ""),
+                        g.get("game_mode", "standard"),
                         g.get("scoring_type", "points_high"),
                         json.dumps(g.get("default_points_system", [])),
                         json.dumps(g.get("match_types", [])),
@@ -242,9 +328,28 @@ def init_db():
                 conn.commit()
             else:
                 for g in games_list:
-                    cursor.execute("SELECT rule_settings_json, player_metrics_json FROM games WHERE id = ?", (g["id"],))
+                    cursor.execute("SELECT game_mode, rule_settings_json, player_metrics_json FROM games WHERE id = ?", (g["id"],))
                     row = cursor.fetchone()
-                    if row:
+                    if not row:
+                        cursor.execute("""
+                        INSERT INTO games (
+                            id, name, icon, description, game_mode, scoring_type,
+                            default_points_system_json, match_types_json,
+                            rule_settings_json, player_metrics_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (
+                            g["id"],
+                            g["name"],
+                            g.get("icon", "🎮"),
+                            g.get("description", ""),
+                            g.get("game_mode", "standard"),
+                            g.get("scoring_type", "points_high"),
+                            json.dumps(g.get("default_points_system", [])),
+                            json.dumps(g.get("match_types", [])),
+                            json.dumps(g.get("rule_settings", [])),
+                            json.dumps(g.get("player_metrics", []))
+                        ))
+                    else:
                         try:
                             existing_rules = json.loads(row["rule_settings_json"] or "[]")
                             existing_metrics = json.loads(row["player_metrics_json"] or "[]")
@@ -269,11 +374,14 @@ def init_db():
                                 if any(opt not in old_opts for opt in new_opts):
                                     rules_outdated = True
                                     break
-                            if not has_dynamic or new_char_cnt > old_char_cnt or rules_outdated:
+                            desired_mode = g.get("game_mode", "standard")
+                            mode_changed = (row["game_mode"] or "standard") != desired_mode
+                            if not has_dynamic or new_char_cnt > old_char_cnt or rules_outdated or mode_changed:
                                 cursor.execute("""
-                                UPDATE games SET match_types_json = ?, rule_settings_json = ?, player_metrics_json = ?
+                                UPDATE games SET game_mode = ?, match_types_json = ?, rule_settings_json = ?, player_metrics_json = ?
                                 WHERE id = ?
                                 """, (
+                                    desired_mode,
                                     json.dumps(g.get("match_types", [])),
                                     json.dumps(new_rules),
                                     json.dumps(new_metrics),

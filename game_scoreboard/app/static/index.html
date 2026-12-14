@@ -16,7 +16,7 @@
     }
   </script>
   <!-- Local Critical CSS First -->
-  <link rel="stylesheet" href="static/css/styles.css?v=1.5.2">
+  <link rel="stylesheet" href="static/css/styles.css?v=1.6.0">
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Tailwind CSS CDN -->
@@ -62,7 +62,7 @@
           </button>
           <button type="button" onclick="openChangelogModal()" class="om-pill" title="Ver Registro de Cambios (Changelog)">
             <span>📋</span>
-            <span class="text-indigo-300 font-bold">v1.5.2</span>
+            <span class="text-indigo-300 font-bold">v1.6.0</span>
           </button>
 
           <nav class="hidden md:flex items-center gap-1 ml-1">
@@ -349,13 +349,13 @@
           </div>
         </div>
         <div class="px-3.5 py-2 border-b border-slate-800/70 bg-slate-950/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span><strong class="text-slate-200">Estado Actual</strong> · Haz click en cualquier piloto para ver sus estadísticas y desglose del Rating.</span>
-          <span class="om-mono text-[10px] text-slate-500">✓ Clasificado (≥3 copas y ≥30 carr.) · ⏳ En calificación</span>
+          <span id="leaderboard-sub-hint"><strong class="text-slate-200">Estado Actual</strong> · Haz click en cualquier piloto para ver sus estadísticas y desglose del Rating.</span>
+          <span id="leaderboard-qual-hint" class="om-mono text-[10px] text-slate-500">✓ Clasificado (≥3 copas y ≥30 carr.) · ⏳ En calificación</span>
         </div>
         <div class="overflow-x-auto w-full">
           <table class="w-full text-left text-xs sm:text-sm text-slate-300 min-w-[720px]">
             <thead class="bg-slate-950/80 text-[10px] sm:text-xs uppercase tracking-wider text-slate-400 border-b border-slate-800 om-mono">
-              <tr>
+              <tr id="leaderboard-head-row">
                 <th class="py-2.5 px-3 w-10 text-center">#</th>
                 <th class="py-2.5 px-2 w-12 text-center" title="Estado de calificación">Est.</th>
                 <th class="py-2.5 px-3">Piloto</th>
@@ -374,8 +374,8 @@
         </div>
       </div>
 
-      <!-- TILE 05 & 06: Track & Class Performance Analytics -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+      <!-- TILE 05 & 06: Track & Class Performance Analytics (Racing / Default) -->
+      <div id="dash-racing-analytics-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
         <!-- TILE 05: Performance by Class (150cc, 200cc, Espejo) -->
         <div class="lg:col-span-5 om-tile">
           <div class="om-tile-titlebar">
@@ -433,6 +433,35 @@
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TILE 05 & 06 (BOARD): Mario Party Board & Turn-by-Turn Analytics -->
+      <div id="dash-board-analytics-grid" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+        <div class="lg:col-span-5 om-tile">
+          <div class="om-tile-titlebar">
+            <div class="om-win-path">
+              <span class="om-win-idx">05</span>
+              <span>scoreboard://analytics/boards-dominance</span>
+            </div>
+            <span class="om-win-tag">TABLEROS • ESTRELLAS</span>
+          </div>
+          <div class="p-3.5 sm:p-4 space-y-2.5" id="dash-board-stats-list">
+            <div class="text-center py-6 text-slate-500 text-xs">Registra partidas en tablero para ver estadísticas por mapa.</div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 om-tile">
+          <div class="om-tile-titlebar">
+            <div class="om-win-path">
+              <span class="om-win-idx">06</span>
+              <span>scoreboard://analytics/turn-telemetry</span>
+            </div>
+            <span class="om-win-tag">DADOS • CASILLAS • OBJETOS</span>
+          </div>
+          <div class="p-3.5 sm:p-4 space-y-4" id="dash-board-turn-telemetry">
+            <div class="text-center py-6 text-slate-500 text-xs">Registra turnos en Modo Captura para ver telemetría de dados, casillas y objetos.</div>
           </div>
         </div>
       </div>
@@ -610,24 +639,44 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Nombre del Juego *</label>
-              <input type="text" id="game-name" placeholder="ej. Super Smash Bros" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+              <input type="text" id="game-name" placeholder="ej. Mario Party Superstars" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Motor / Estructura de Partida</label>
+              <select id="game-mode-select" onchange="onNewGameModeChange()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                <option value="standard">Estándar (Puntos / Posiciones)</option>
+                <option value="board_turn">Tablero Turno a Turno (Mario Party)</option>
+                <option value="racing">Carreras (Carrera por Carrera)</option>
+              </select>
             </div>
             <div>
               <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Sistema de Puntuación</label>
               <select id="game-scoring-type" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                 <option value="points_high">Mayor puntuación gana (Mario Kart, Halo)</option>
+                <option value="stars_coins">Estrellas y Monedas (Mario Party)</option>
                 <option value="placement">Por posición / llegada (1º, 2º, 3º)</option>
                 <option value="points_low">Menor puntuación gana (Golf, Tiempos)</option>
               </select>
             </div>
           </div>
 
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Modos de Partida (Separados por coma)</label>
+              <input type="text" id="game-match-types" value="Partida Normal, Torneo" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Personajes (Opcional, separados por coma)</label>
+              <input type="text" id="game-characters" placeholder="ej. Mario, Luigi, Peach, Yoshi" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            </div>
+          </div>
+
           <div>
-            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Modos de Partida (Separados por coma)</label>
-            <input type="text" id="game-match-types" value="Partida Normal, Torneo" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Descripción (Opcional)</label>
+            <input type="text" id="game-description" placeholder="ej. Juego de tablero y minijuegos en Nintendo Switch" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
           </div>
 
           <div class="flex justify-end pt-1">
@@ -1245,6 +1294,119 @@
       </div>
 
       <!-- ================================================================= -->
+      <!-- STEP 2B: MODO CAPTURA TURNO A TURNO (MARIO PARTY / TABLERO)       -->
+      <!-- ================================================================= -->
+      <div id="match-step-board-capture" class="hidden space-y-3.5">
+        <!-- Header, Turn Progress & Pills Navigator -->
+        <div class="p-3.5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-3 py-1 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black text-xs sm:text-sm shadow om-mono" id="board-turn-counter">Turno 1 de 15</span>
+              <span class="text-xs text-slate-300 font-semibold" id="board-rules-summary">Tablero · 15 turnos</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="toggleBoardBonusStarsPanel()" class="text-[11px] text-amber-300 hover:text-amber-200 bg-amber-500/15 px-2.5 py-1 rounded-lg border border-amber-500/30 font-bold transition">
+                ⭐ Estrellas Extra
+              </button>
+              <button type="button" onclick="returnToMatchConfig()" class="text-[11px] text-slate-400 hover:text-white bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700">
+                ⚙️ Config
+              </button>
+            </div>
+          </div>
+          <!-- Turn Pills Navigator -->
+          <div id="board-turn-pills" class="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5"></div>
+        </div>
+
+        <!-- Live Match Standings Bar (Stars & Coins) -->
+        <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400 om-mono flex items-center gap-1.5">
+              <span>🏆</span> Marcador en Vivo (Ordenado por ⭐ Estrellas → 🪙 Monedas)
+            </div>
+            <span class="text-[10px] text-slate-400 om-mono" id="board-live-turns-summary">Inicio: 0⭐ · 10🪙</span>
+          </div>
+          <div id="board-live-standings-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+        </div>
+
+        <!-- Per-Player Turn Cards -->
+        <div id="board-turn-players-container" class="space-y-3"></div>
+
+        <!-- End-of-Turn Minigame Panel -->
+        <div class="p-3.5 rounded-2xl bg-indigo-950/25 border border-indigo-500/30 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+              <span>🕹️</span> Minijuego de Fin de Turno
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="board-mg-type" onchange="updateCurrentTurnMinigameField('minigame_type', this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white">
+                <option value="FFA">Todos vs Todos (FFA)</option>
+                <option value="2v2">2 vs 2</option>
+                <option value="1v3">1 vs 3</option>
+                <option value="Duelo">Duelo</option>
+                <option value="Batalla">Batalla</option>
+                <option value="Jefe">Jefe / Especial</option>
+                <option value="Ninguno">Sin Minijuego</option>
+              </select>
+              <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1">
+                <span class="text-[10px] text-amber-400 font-bold">🪙 +</span>
+                <input type="number" id="board-mg-coins" value="10" min="0" max="100" onchange="updateCurrentTurnMinigameField('minigame_coins', parseInt(this.value, 10) || 0)" class="w-10 bg-transparent text-[11px] text-white font-mono text-center focus:outline-none">
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" id="board-mg-name" placeholder="Nombre del minijuego (opcional)..." oninput="updateCurrentTurnMinigameField('minigame_name', this.value)" class="bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none">
+            <input type="text" id="board-turn-notes" placeholder="Nota del turno (ej. Chance Time, Evento del tablero)..." oninput="updateCurrentTurnMinigameField('notes', this.value)" class="bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none">
+          </div>
+          <div>
+            <div class="text-[10px] text-slate-400 uppercase font-bold mb-1.5">¿Quién(es) ganó el minijuego?</div>
+            <div id="board-mg-winners-buttons" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Bonus Stars Inline Drawer (Toggleable or shown at final turn) -->
+        <div id="board-bonus-stars-panel" class="hidden p-3.5 rounded-2xl bg-amber-950/25 border border-amber-500/40 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <span>🌟</span> Estrellas Extra (Bonus Stars de Fin de Partida)
+            </div>
+            <button type="button" onclick="toggleBoardBonusStarsPanel(false)" class="text-xs text-slate-400 hover:text-white">&times; Ocultar</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select id="board-bonus-type" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white">
+              <option value="Estrella de Minijuegos">🕹️ Estrella de Minijuegos</option>
+              <option value="Estrella de Monedas">🪙 Estrella de Monedas</option>
+              <option value="Estrella de Objetos">🎒 Estrella de Objetos</option>
+              <option value="Estrella de Evento">❓ Estrella de Evento</option>
+              <option value="Estrella de Mala Suerte">🔴 Estrella de Mala Suerte</option>
+              <option value="Estrella de Recorrido">👟 Estrella de Recorrido</option>
+              <option value="Estrella de Compras">🛍️ Estrella de Compras</option>
+              <option value="Estrella Extra Especial">⭐ Estrella Extra Especial</option>
+            </select>
+            <select id="board-bonus-player" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white"></select>
+            <button type="button" onclick="addBoardBonusStar()" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-xs font-bold transition">
+              + Asignar +1 ⭐
+            </button>
+          </div>
+          <div id="board-bonus-stars-list" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Turn Navigation Footer -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-800">
+          <div class="flex items-center gap-2">
+            <button type="button" id="btn-board-prev-turn" onclick="boardPrevTurn()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">
+              ← Turno Anterior
+            </button>
+            <button type="button" id="btn-board-finish-early" onclick="finishBoardCaptureMatchNow()" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-xs font-semibold transition">
+              💾 Terminar y Guardar Partida
+            </button>
+          </div>
+          <button type="button" id="btn-board-next-turn" onclick="boardNextOrFinishTurn()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white text-xs sm:text-sm font-black shadow-lg flex items-center justify-center gap-2 transition">
+            <span>Continuar a Turno 2</span> <span>→</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
       <!-- STEP 3: FIN DE PARTIDA (RESUMEN, BURNDOWN Y SIGUIENTE ACCIÓN)     -->
       <!-- ================================================================= -->
       <div id="match-step-finished" class="hidden space-y-4">
@@ -1809,6 +1971,29 @@
   </div>
 
   <!-- ===================================================================== -->
+  <!-- MODAL: DETALLE TURNO A TURNO (MARIO PARTY / TABLERO)                  -->
+  <!-- ===================================================================== -->
+  <div id="modal-board-match-detail" style="display: none;" class="fixed inset-0 z-[56] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto" onclick="if (event.target === this) closeModal('modal-board-match-detail')">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-base sm:text-lg font-black text-white flex items-center gap-2" id="bmd-title">⭐ Detalle Turno a Turno</h3>
+          <p class="text-xs text-slate-400" id="bmd-subtitle"></p>
+        </div>
+        <button onclick="closeModal('modal-board-match-detail')" class="text-slate-400 hover:text-white text-2xl p-1 leading-none">&times;</button>
+      </div>
+      <div id="bmd-summary-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+      <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-amber-400 om-mono">📈 Evolución de Estrellas Turno a Turno</div>
+        <div class="relative w-full h-52">
+          <canvas id="bmd-stars-chart"></canvas>
+        </div>
+      </div>
+      <div id="bmd-turns-list" class="space-y-2.5"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
   <!-- MODAL: DESGLOSE COMPLETO POR PISTA (QUIÉN GANA MÁS / QUIÉN SUFRE MÁS) -->
   <!-- ===================================================================== -->
   <div id="modal-track-detail" style="display: none;" class="fixed inset-0 z-[58] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto" onclick="if (event.target === this) closeTrackDetailModal()">
@@ -1906,7 +2091,7 @@
   <!-- ===================================================================== -->
   <footer class="om-footer-bar">
     <div class="flex items-center gap-2 truncate">
-      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.5.2</span>
+      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.6.0</span>
       <span class="hidden sm:inline text-slate-500">•</span>
       <span id="om-footer-theme-badge" class="hidden sm:inline text-slate-400">Theme: Tokyo Night</span>
     </div>
@@ -1920,6 +2105,7 @@
   </footer>
 
   <!-- JavaScript Code: loaded with relative path supported by <base> -->
-  <script src="static/js/app.js?v=1.5.2"></script>
+  <script src="static/js/app.js?v=1.6.0"></script>
+  <script src="static/js/board_party.js?v=1.6.0"></script>
 </body>
 </html>

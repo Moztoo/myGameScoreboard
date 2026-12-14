@@ -25,7 +25,8 @@ class GameBase(BaseModel):
     name: str
     icon: str = "🎮"
     description: Optional[str] = ""
-    scoring_type: str = "points_high"  # points_high, points_low, placement
+    game_mode: str = "standard"  # standard, racing, board_turn
+    scoring_type: str = "points_high"  # points_high, points_low, placement, stars_coins
     default_points_system: List[int] = Field(default_factory=list)
     match_types: List[str] = Field(default_factory=list)
     rule_settings: List[Dict[str, Any]] = Field(default_factory=list)
@@ -41,6 +42,7 @@ class GameUpdate(BaseModel):
     name: Optional[str] = None
     icon: Optional[str] = None
     description: Optional[str] = None
+    game_mode: Optional[str] = None
     scoring_type: Optional[str] = None
     default_points_system: Optional[List[int]] = None
     match_types: Optional[List[str]] = None
@@ -117,6 +119,43 @@ class MatchRaceInput(BaseModel):
     scores: List[RaceScoreInput] = Field(default_factory=list)
 
 
+class TurnPlayerEventInput(BaseModel):
+    player_id: int
+    turn_order: int = 1
+    dice_roll: int = 0
+    space_type: str = "blue"  # blue, red, lucky, unlucky, event, item, vs, bowser, bank, star_event, boo, shop
+    coins_delta: int = 0
+    stars_delta: int = 0
+    coins_total: Optional[int] = None
+    stars_total: Optional[int] = None
+    item_used: Optional[str] = ""
+    item_gained: Optional[str] = ""
+    item_lost: Optional[str] = ""
+    bought_star: bool = False
+    stole_star: bool = False
+    lost_star: bool = False
+    hidden_block: bool = False
+    jamboree_buddy: bool = False
+    minigame_won: bool = False
+    notes: Optional[str] = ""
+
+
+class MatchTurnInput(BaseModel):
+    turn_number: int
+    minigame_type: Optional[str] = "FFA"
+    minigame_name: Optional[str] = ""
+    minigame_winners: List[int] = Field(default_factory=list)
+    minigame_coins: int = 10
+    notes: Optional[str] = ""
+    events: List[TurnPlayerEventInput] = Field(default_factory=list)
+
+
+class BonusStarInput(BaseModel):
+    type: str
+    player_id: int
+    stars: int = 1
+
+
 class MatchCreate(BaseModel):
     match_type: str
     rule_values: Dict[str, Any] = Field(default_factory=dict)
@@ -124,6 +163,8 @@ class MatchCreate(BaseModel):
     notes: Optional[str] = None
     scores: List[MatchScoreInput] = Field(default_factory=list)
     races: List[MatchRaceInput] = Field(default_factory=list)
+    turns: List[MatchTurnInput] = Field(default_factory=list)
+    bonus_stars: List[BonusStarInput] = Field(default_factory=list)
 
 
 class MatchResponse(BaseModel):

@@ -551,8 +551,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.5.2"
-    assert "1.5.2" in cl_data["changelog"]
+    assert cl_data["version"] == "1.6.0"
+    assert "1.6.0" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -920,3 +920,198 @@ def test_session_email_elo_charts_player_card_and_resend_mocked():
         assert match_chart_cid in imgs and imgs[match_chart_cid].exists()
         assert "session_points_chart" in imgs and imgs["session_points_chart"].exists()
         assert call["trigger_type"] == "manual_resend"
+
+
+def test_mario_party_games_seeded_and_custom_board_game():
+    """Verify Mario Party Superstars & Jamboree are seeded with board_turn mode and custom games work."""
+    res = client.get("/api/games")
+    assert res.status_code == 200
+    games = {g["id"]: g for g in res.json()}
+
+    assert "mario_party_superstars" in games
+    assert "mario_party_jamboree" in games
+    assert games["mario_party_superstars"]["game_mode"] == "board_turn"
+    assert games["mario_party_jamboree"]["game_mode"] == "board_turn"
+    assert games["mario_kart_8"]["game_mode"] == "racing"
+
+    # Check boards and characters
+    ss_rules = {r["id"]: r for r in games["mario_party_superstars"]["rule_settings"]}
+    assert "tablero" in ss_rules and len(ss_rules["tablero"]["options"]) == 5
+    jb_rules = {r["id"]: r for r in games["mario_party_jamboree"]["rule_settings"]}
+    assert "tablero" in jb_rules and len(jb_rules["tablero"]["options"]) == 7
+
+    jb_chars = games["mario_party_jamboree"]["player_metrics"][0]["options"]
+    assert "Pauline" in jb_chars and "Ninji" in jb_chars and len(jb_chars) == 22
+
+    # Create a custom board_turn game
+    create_res = client.post("/api/games", json={
+        "id": "mario_party_custom_test",
+        "name": "Mario Party Custom",
+        "icon": "🎲",
+        "description": "Custom board test",
+        "game_mode": "board_turn",
+        "scoring_type": "stars_coins",
+        "match_types": ["Tablero Especial"],
+    })
+    assert create_res.status_code == 200
+    custom = create_res.json()
+    assert custom["game_mode"] == "board_turn"
+    assert any(r["id"] == "turnos" for r in custom["rule_settings"])
+
+
+def test_mario_party_turn_by_turn_match_and_leaderboard():
+    """Test creating a Mario Party Jamboree session, recording turn-by-turn events, bonus stars, leaderboard & board analytics."""
+    p1 = client.post("/api/players", json={"name": "Mario Player", "nickname": "MP1", "color_hex": "#ef4444"}).json()
+    p2 = client.post("/api/players", json={"name": "Luigi Player", "nickname": "MP2", "color_hex": "#22c55e"}).json()
+
+    sess_res = client.post("/api/sessions", json={
+        "game_id": "mario_party_jamboree",
+        "title": "Noche de Jamboree",
+        "player_ids": [p1["id"], p2["id"]],
+    })
+    assert sess_res.status_code == 200
+    sess = sess_res.json()
+    assert sess["game_mode"] == "board_turn"
+
+    # Record a 3-turn match with dice, spaces, items, stars, coins, minigames & bonus stars
+    turns_payload = [
+        {
+            "turn_number": 1,
+            "minigame_type": "FFA",
+            "minigame_name": "Domination",
+            "minigame_winners": [p1["id"]],
+            "minigame_coins": 10,
+            "events": [
+                {
+                    "player_id": p1["id"],
+                    "turn_order": 1,
+                    "dice_roll": 8,
+                    "space_type": "blue",
+                    "coins_delta": 3,
+                    "stars_delta": 0,
+                    "item_gained": "Doble Dado",
+                },
+                {
+                    "player_id": p2["id"],
+                    "turn_order": 2,
+                    "dice_roll": 4,
+                    "space_type": "red",
+                    "coins_delta": -3,
+                    "stars_delta": 0,
+                },
+            ],
+        },
+        {
+            "turn_number": 2,
+            "minigame_type": "FFA",
+            "minigame_name": "Hot Rope Jump",
+            "minigame_winners": [p2["id"]],
+            "minigame_coins": 10,
+            "events": [
+                {
+                    "player_id": p1["id"],
+                    "turn_order": 1,
+                    "dice_roll": 14,
+                    "space_type": "lucky",
+                    "coins_delta": -13,  # -20 for star + 7 lucky
+                    "stars_delta": 1,
+                    "item_used": "Doble Dado",
+                    "bought_star": True,
+                },
+                {
+                    "player_id": p2["id"],
+                    "turn_order": 2,
+                    "dice_roll": 9,
+                    "space_type": "item",
+                    "coins_delta": 5,
+                    "stars_delta": 0,
+                    "item_gained": "Tubería Dorada",
+                    "jamboree_buddy": True,
+                },
+            ],
+        },
+        {
+            "turn_number": 3,
+            "minigame_type": "Duelo",
+            "minigame_name": "Duelo Final",
+            "minigame_winners": [p2["id"]],
+            "minigame_coins": 10,
+            "events": [
+                {
+                    "player_id": p1["id"],
+                    "turn_order": 1,
+                    "dice_roll": 5,
+                    "space_type": "bowser",
+                    "coins_delta": -5,
+                    "stars_delta": 0,
+                    "item_lost": "Champiñón",
+                },
+                {
+                    "player_id": p2["id"],
+                    "turn_order": 2,
+                    "dice_roll": 7,
+                    "space_type": "blue",
+                    "coins_delta": -17,  # -20 star + 3 blue
+                    "stars_delta": 1,
+                    "item_used": "Tubería Dorada",
+                    "bought_star": True,
+                },
+            ],
+        },
+    ]
+
+    match_res = client.post(f"/api/sessions/{sess['id']}/matches", json={
+        "match_type": "Tablero Mario Party (Reglas Party)",
+        "rule_values": {"tablero": "🏝️ Laguna Goomba", "turnos": "15 turnos"},
+        "is_practice": False,
+        "notes": "Partida de prueba turno a turno",
+        "scores": [
+            {"player_id": p1["id"], "score": 0, "rank_position": 1, "metrics": {"character": "Mario"}},
+            {"player_id": p2["id"], "score": 0, "rank_position": 2, "metrics": {"character": "Pauline"}},
+        ],
+        "turns": turns_payload,
+        "bonus_stars": [
+            {"type": "Estrella de Minijuegos", "player_id": p2["id"], "stars": 1},
+        ],
+    })
+    assert match_res.status_code == 200
+    updated = match_res.json()
+    assert len(updated["matches"]) == 1
+    m = updated["matches"][0]
+    assert len(m["turns"]) == 3
+    assert m["turn_count"] == 3
+
+    # p2 should win: 1 bought star + 1 bonus star = 2 stars; p1 has 1 star
+    scores_by_pid = {sc["player_id"]: sc for sc in m["scores"]}
+    assert scores_by_pid[p2["id"]]["rank_position"] == 1
+    assert scores_by_pid[p2["id"]]["metrics"]["stars"] == 2
+    assert scores_by_pid[p2["id"]]["metrics"]["bonus_stars"] == 1
+    assert scores_by_pid[p2["id"]]["metrics"]["character"] == "Pauline"
+    assert scores_by_pid[p2["id"]]["metrics"]["minigames_won"] == 2
+
+    assert scores_by_pid[p1["id"]]["rank_position"] == 2
+    assert scores_by_pid[p1["id"]]["metrics"]["stars"] == 1
+    assert scores_by_pid[p1["id"]]["metrics"]["items_used"] == 1
+    assert scores_by_pid[p1["id"]]["metrics"]["items_lost"] == 1
+    assert scores_by_pid[p1["id"]]["metrics"]["avg_dice"] == 9.0  # (8 + 14 + 5) / 3
+
+    # Verify Mario Party dedicated Leaderboard
+    lb_res = client.get("/api/stats/leaderboard?game_id=mario_party_jamboree")
+    assert lb_res.status_code == 200
+    lb = lb_res.json()
+    assert len(lb) == 2
+    assert lb[0]["leaderboard_mode"] == "board_turn"
+    assert lb[0]["player_id"] == p2["id"]
+    assert lb[0]["total_stars"] == 2
+    assert lb[0]["wins"] == 1
+
+    # Verify Board Analytics endpoint
+    ba_res = client.get("/api/stats/board-analytics?game_id=mario_party_jamboree")
+    assert ba_res.status_code == 200
+    ba = ba_res.json()
+    assert ba["total_turn_events"] == 6
+    assert len(ba["boards"]) == 1
+    assert ba["boards"][0]["board_name"] == "🏝️ Laguna Goomba"
+    assert ba["boards"][0]["leader"]["player_id"] == p2["id"]
+    assert len(ba["space_distribution"]) >= 4
+    assert any(it["item"] == "Doble Dado" for it in ba["top_items_used"])

@@ -8,11 +8,17 @@ router = APIRouter(prefix="/api/games", tags=["games"])
 
 
 def row_to_game(row) -> Dict[str, Any]:
+    game_mode = "standard"
+    try:
+        game_mode = row["game_mode"] or "standard"
+    except Exception:
+        game_mode = "standard"
     return {
         "id": row["id"],
         "name": row["name"],
         "icon": row["icon"],
         "description": row["description"],
+        "game_mode": game_mode,
         "scoring_type": row["scoring_type"],
         "default_points_system": json.loads(row["default_points_system_json"] or "[]"),
         "match_types": json.loads(row["match_types_json"] or "[]"),
@@ -57,22 +63,45 @@ def create_game(game: GameCreate):
         conn.close()
         raise HTTPException(status_code=400, detail="El ID del juego ya existe")
 
+    rule_settings = list(game.rule_settings or [])
+    player_metrics = list(game.player_metrics or [])
+    match_types = list(game.match_types or [])
+
+    if game.game_mode == "board_turn":
+        if not match_types:
+            match_types = ["Tablero Estándar"]
+        if not rule_settings:
+            rule_settings = [
+                {"id": "tablero", "name": "Tablero", "type": "string", "default": "Tablero Principal"},
+                {"id": "turnos", "name": "Cantidad de Turnos", "type": "select", "default": "15 turnos",
+                 "options": ["10 turnos", "15 turnos", "20 turnos", "25 turnos", "30 turnos"]},
+                {"id": "estrellas_extra", "name": "Estrellas Extra", "type": "select", "default": "Activadas",
+                 "options": ["Activadas", "Desactivadas"]},
+            ]
+        if not player_metrics:
+            player_metrics = [
+                {"id": "character", "name": "Personaje", "type": "string"},
+                {"id": "stars", "name": "Estrellas ⭐", "type": "number"},
+                {"id": "coins", "name": "Monedas 🪙", "type": "number"},
+            ]
+
     cursor.execute("""
     INSERT INTO games (
-        id, name, icon, description, scoring_type,
+        id, name, icon, description, game_mode, scoring_type,
         default_points_system_json, match_types_json,
         rule_settings_json, player_metrics_json, is_active
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         game.id,
         game.name,
         game.icon,
         game.description or "",
+        game.game_mode or "standard",
         game.scoring_type,
         json.dumps(game.default_points_system),
-        json.dumps(game.match_types),
-        json.dumps(game.rule_settings),
-        json.dumps(game.player_metrics),
+        json.dumps(match_types),
+        json.dumps(rule_settings),
+        json.dumps(player_metrics),
         1 if game.is_active else 0
     ))
     conn.commit()
@@ -93,6 +122,7 @@ def update_game(game_id: str, game: GameUpdate):
     name = game.name if game.name is not None else existing["name"]
     icon = game.icon if game.icon is not None else existing["icon"]
     description = game.description if game.description is not None else existing["description"]
+    game_mode = game.game_mode if game.game_mode is not None else (existing["game_mode"] or "standard")
     scoring_type = game.scoring_type if game.scoring_type is not None else existing["scoring_type"]
     
     pts = json.dumps(game.default_points_system) if game.default_points_system is not None else existing["default_points_system_json"]
@@ -103,11 +133,11 @@ def update_game(game_id: str, game: GameUpdate):
 
     cursor.execute("""
     UPDATE games SET
-        name = ?, icon = ?, description = ?, scoring_type = ?,
+        name = ?, icon = ?, description = ?, game_mode = ?, scoring_type = ?,
         default_points_system_json = ?, match_types_json = ?,
         rule_settings_json = ?, player_metrics_json = ?, is_active = ?
     WHERE id = ?
-    """, (name, icon, description, scoring_type, pts, m_types, r_settings, p_metrics, is_active, game_id))
+    """, (name, icon, description, game_mode, scoring_type, pts, m_types, r_settings, p_metrics, is_active, game_id))
     conn.commit()
     conn.close()
     return get_game(game_id)

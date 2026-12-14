@@ -2,6 +2,15 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.6.0] - 2026-12-14
+### ⭐ Mario Party Superstars, Super Mario Party Jamboree y Captura Turno a Turno
+- **Arquitectura multi-juego extensible (`game_mode`):** Los videojuegos ahora soportan motores `standard`, `racing` y `board_turn` desde el catálogo y el formulario de creación, con accesos directos a **🏆 Leaderboard** y **🚀 Nueva Sesión** en cada tarjeta.
+- **Nuevos juegos precargados:** Se añadieron **Mario Party Superstars** (5 tableros y 10 personajes) y **Super Mario Party Jamboree** (7 tableros, 22 personajes, reglas Party/Pro y Aliados Jamboree) con migración automática en bases existentes.
+- **Captura Turno a Turno (`match_turns` & `match_turn_events`):** Control completo por turno y por jugador: dado (`1–10` o doble/triple), tipo de casilla (Azul, Roja, Suerte, Mala Suerte, Evento, Objeto, VS, Bowser, Banco, Boo, Tienda, Estrella), delta de monedas y estrellas, objetos usados/obtenidos/perdidos, compra/robo/pérdida de estrellas, bloques ocultos, Aliados Jamboree, minijuego de fin de turno y Estrellas Extra (Bonus Stars).
+- **Leaderboard y Analíticas dedicadas de Mario Party:** Tabla propia ordenada por Rating MP (Elo Bradley-Terry basado en Estrellas→Monedas, eficiencia de estrellas y victorias), junto con dominio por tablero, telemetría de dados/casillas/objetos y modal inspector **📜 Turno a Turno** con gráfica de evolución de estrellas.
+
+---
+
 ## [1.5.2] - 2026-12-13
 ### 🛠️ Fix de Generación de Gráficas en Contenedor Docker (Pillow + Fuentes)
 - **Dependencia `pillow>=10.4.0` añadida a `requirements.txt`:** Soluciona la ausencia de `PIL` en el contenedor Alpine de Home Assistant que impedía generar e incrustar las gráficas PNG de los correos.

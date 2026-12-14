@@ -382,3 +382,190 @@ def compute_player_h2h(
 
     result.sort(key=lambda x: (-x["matches"], -x["win_pct"], x["name"]))
     return result
+
+
+def compute_board_leaderboard(
+    matches_data: List[Dict[str, Any]],
+    players_map: Dict[int, Dict[str, Any]],
+    current_month_str: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Compute dedicated Mario Party / Board Turn-by-Turn Leaderboard.
+    Ranks players using a 0-100 Rating composed of:
+      - 45% Skill Elo (Bradley-Terry pairwise using Stars then Coins)
+      - 35% Star Efficiency (stars per 15-turn equivalent, capped at 5.0 = 100%)
+      - 20% Weighted Win Rate
+    """
+    import json as _json
+
+    stats: Dict[int, Dict[str, Any]] = {}
+
+    def _ensure_player(pid: int) -> Dict[str, Any]:
+        if pid not in stats:
+            pinfo = players_map.get(pid, {})
+            stats[pid] = {
+                "player_id": pid,
+                "name": pinfo.get("name", f"Player {pid}"),
+                "nickname": pinfo.get("nickname") or "",
+                "avatar_url": pinfo.get("avatar_url"),
+                "color_hex": pinfo.get("color_hex") or "#3b82f6",
+                "matches_played": 0,
+                "turns_played": 0,
+                "wins": 0,
+                "podiums": 0,
+                "total_stars": 0,
+                "total_coins": 0,
+                "bonus_stars": 0,
+                "minigames_won": 0,
+                "dice_weighted_sum": 0.0,
+                "dice_matches": 0,
+                "items_used": 0,
+                "items_gained": 0,
+                "items_lost": 0,
+                "stars_bought": 0,
+                "w_sum": 0.0,
+                "w_wins": 0.0,
+                "w_beat": 0.0,
+                "w_beat_denom": 0.0,
+            }
+        return stats[pid]
+
+    h2h_w: Dict[int, Dict[int, float]] = {}
+    h2h_tot: Dict[int, Dict[int, float]] = {}
+
+    for m in matches_data:
+        sc_rows = m.get("scores") or []
+        if not sc_rows:
+            continue
+        tc = max(1, int(m.get("turn_count") or 15))
+        w = math.sqrt(tc)
+
+        parsed = []
+        for r in sc_rows:
+            pid = int(r["player_id"])
+            metrics = r.get("metrics")
+            if metrics is None:
+                try:
+                    metrics = _json.loads(r.get("metrics_json") or "{}")
+                except Exception:
+                    metrics = {}
+            stars = int(metrics.get("stars", round(float(r.get("score") or 0))) or 0)
+            coins = int(metrics.get("coins", 0) or 0)
+            parsed.append((pid, stars, coins, metrics, int(r.get("rank_position", 99))))
+
+        n = len(parsed)
+        best_tuple = max((s, c) for _, s, c, _, _ in parsed)
+        winners = [pid for pid, s, c, _, _ in parsed if (s, c) == best_tuple]
+        win_share = 1.0 / len(winners) if winners else 0.0
+
+        # Order by (stars, coins) descending for tie-aware podiums
+        ordered = sorted(parsed, key=lambda x: (x[1], x[2]), reverse=True)
+        rank_map = {item[0]: idx for idx, item in enumerate(ordered, start=1)}
+
+        for pid, stars, coins, metrics, raw_rank in parsed:
+            st = _ensure_player(pid)
+            st["matches_played"] += 1
+            st["turns_played"] += tc
+            st["total_stars"] += stars
+            st["total_coins"] += coins
+            st["bonus_stars"] += int(metrics.get("bonus_stars", 0) or 0)
+            st["minigames_won"] += int(metrics.get("minigames_won", 0) or 0)
+            st["items_used"] += int(metrics.get("items_used", 0) or 0)
+            st["items_gained"] += int(metrics.get("items_gained", 0) or 0)
+            st["items_lost"] += int(metrics.get("items_lost", 0) or 0)
+            st["stars_bought"] += int(metrics.get("stars_bought", 0) or 0)
+            avg_d = float(metrics.get("avg_dice", 0.0) or 0.0)
+            if avg_d > 0:
+                st["dice_weighted_sum"] += avg_d
+                st["dice_matches"] += 1
+
+            if pid in winners:
+                if len(winners) == 1 or raw_rank == 1:
+                    st["wins"] += 1
+                st["w_wins"] += w * win_share
+            if rank_map[pid] <= 3:
+                st["podiums"] += 1
+
+            st["w_sum"] += w
+
+            if n > 1:
+                my_val = (stars, coins)
+                wins_vs = sum(
+                    1.0 if my_val > (sj, cj) else (0.5 if my_val == (sj, cj) else 0.0)
+                    for pj, sj, cj, _, _ in parsed
+                    if pj != pid
+                )
+                st["w_beat"] += w * (wins_vs / (n - 1))
+                st["w_beat_denom"] += w
+
+                if pid not in h2h_w:
+                    h2h_w[pid] = {}
+                    h2h_tot[pid] = {}
+                for pj, sj, cj, _, _ in parsed:
+                    if pj == pid:
+                        continue
+                    h2h_tot[pid][pj] = h2h_tot[pid].get(pj, 0.0) + w
+                    if my_val > (sj, cj):
+                        h2h_w[pid][pj] = h2h_w[pid].get(pj, 0.0) + w
+                    elif my_val == (sj, cj):
+                        h2h_w[pid][pj] = h2h_w[pid].get(pj, 0.0) + 0.5 * w
+
+    active_pids = list(stats.keys())
+    bt_map = _solve_bradley_terry(active_pids, h2h_w, h2h_tot)
+
+    rows = []
+    for pid, st in stats.items():
+        mp = st["matches_played"]
+        tp = max(1, st["turns_played"])
+        avg_stars = round(st["total_stars"] / mp, 2) if mp > 0 else 0.0
+        avg_coins = round(st["total_coins"] / mp, 1) if mp > 0 else 0.0
+        avg_dice = round(st["dice_weighted_sum"] / st["dice_matches"], 2) if st["dice_matches"] > 0 else 0.0
+        win_rate = round((st["wins"] / mp) * 100.0, 1) if mp > 0 else 0.0
+        weighted_win_rate = round((st["w_wins"] / st["w_sum"]) * 100.0, 1) if st["w_sum"] > 0 else 0.0
+        h2h_dom = round((st["w_beat"] / st["w_beat_denom"]) * 100.0, 1) if st["w_beat_denom"] > 0 else 50.0
+
+        elo = bt_map.get(pid, ELO_BASE)
+        elo_norm = 1.0 / (1.0 + 10.0 ** ((ELO_BASE - elo) / 400.0))
+        stars_per_15 = (st["total_stars"] / tp) * 15.0
+        star_eff = min(1.0, stars_per_15 / 5.0)
+        win_norm = (st["w_wins"] / st["w_sum"]) if st["w_sum"] > 0 else 0.0
+
+        rating = round((0.45 * elo_norm + 0.35 * star_eff + 0.20 * win_norm) * 100.0, 1)
+
+        rows.append({
+            "player_id": pid,
+            "name": st["name"],
+            "nickname": st["nickname"],
+            "avatar_url": st["avatar_url"],
+            "color_hex": st["color_hex"],
+            "leaderboard_mode": "board_turn",
+            "qualified": mp >= 1,
+            "qualification_progress": {"matches": mp, "min_matches": 1, "races": st["turns_played"], "min_races": 10},
+            "rating": rating,
+            "skill_elo": int(round(elo)),
+            "h2h_dominance": h2h_dom,
+            "weighted_win_rate": weighted_win_rate,
+            "win_rate": win_rate,
+            "matches_played": mp,
+            "turns_played": st["turns_played"],
+            "races_played": st["turns_played"],
+            "wins": st["wins"],
+            "podiums": st["podiums"],
+            "total_score": float(st["total_stars"]),
+            "total_stars": st["total_stars"],
+            "avg_stars": avg_stars,
+            "total_coins": st["total_coins"],
+            "avg_coins": avg_coins,
+            "bonus_stars": st["bonus_stars"],
+            "minigames_won": st["minigames_won"],
+            "avg_dice": avg_dice,
+            "items_used": st["items_used"],
+            "items_gained": st["items_gained"],
+            "items_lost": st["items_lost"],
+            "stars_bought": st["stars_bought"],
+        })
+
+    rows.sort(key=lambda x: (-x["rating"], -x["wins"], -x["total_stars"], -x["total_coins"]))
+    for idx, r in enumerate(rows, start=1):
+        r["rank"] = idx
+    return rows

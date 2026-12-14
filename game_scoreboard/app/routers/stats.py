@@ -2,9 +2,10 @@ import json
 from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from typing import List, Dict, Any, Optional
-from database import get_db_connection, get_match_race_count
+from database import get_db_connection, get_match_race_count, get_match_turn_count
 from rating_engine import (
     compute_leaderboard_ratings,
+    compute_board_leaderboard,
     compute_rating_timeline,
     compute_player_h2h,
 )
@@ -36,7 +37,9 @@ def _fetch_matches_for_rating(
         s.started_at AS session_date,
         s.game_id,
         g.name AS game_name,
-        (SELECT COUNT(*) FROM match_races mr WHERE mr.match_id = m.id) AS rec_races
+        g.game_mode,
+        (SELECT COUNT(*) FROM match_races mr WHERE mr.match_id = m.id) AS rec_races,
+        (SELECT COUNT(*) FROM match_turns mt WHERE mt.match_id = m.id) AS rec_turns
     FROM matches m
     JOIN sessions s ON m.session_id = s.id
     JOIN games g ON s.game_id = g.id
@@ -61,6 +64,7 @@ def _fetch_matches_for_rating(
         m_id = m["match_id"]
         rules = json.loads(m["rule_values_json"] or "{}")
         race_count = get_match_race_count(rules, m["match_type"], m["rec_races"])
+        turn_count = get_match_turn_count(rules, m["rec_turns"]) if (m["game_mode"] == "board_turn" or (m["rec_turns"] or 0) > 0) else 0
 
         cursor.execute("""
         SELECT ms.player_id, ms.score, ms.rank_position, ms.metrics_json
@@ -77,10 +81,12 @@ def _fetch_matches_for_rating(
             "session_date": str(m["session_date"] or ""),
             "game_id": m["game_id"],
             "game_name": m["game_name"],
+            "game_mode": m["game_mode"] or "standard",
             "match_number": m["match_number"],
             "match_type": m["match_type"],
             "rule_values": rules,
             "race_count": race_count,
+            "turn_count": turn_count,
             "is_practice": bool(m["is_practice"]),
             "played_at": str(m["played_at"] or ""),
             "scores": score_rows,
@@ -155,58 +161,297 @@ def get_leaderboard(game_id: Optional[str] = None, include_practice: bool = Fals
     conn = get_db_connection()
     cursor = conn.cursor()
 
+    game_mode = None
+    if game_id:
+        cursor.execute("SELECT game_mode FROM games WHERE id = ?", (game_id,))
+        grow = cursor.fetchone()
+        if grow:
+            game_mode = grow["game_mode"] or "standard"
+
     players_map, matches_data = _fetch_matches_for_rating(
         cursor, game_id=game_id, include_practice=include_practice, month=month
     )
     conn.close()
 
     current_month_str = datetime.now().strftime("%Y-%m")
+    if game_mode == "board_turn":
+        return compute_board_leaderboard(matches_data, players_map, current_month_str=current_month_str)
     return compute_leaderboard_ratings(matches_data, players_map, current_month_str=current_month_str)
 
 
-@router.get("/recent_matches")
-def get_recent_matches(limit: int = 10):
+@router.get("/board-analytics")
+def get_board_analytics(game_id: Optional[str] = None, include_practice: bool = False):
+    """Return Mario Party / board-turn analytics: per-board records, space distribution, dice luck, items & minigames."""
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    cursor.execute("""
+    # 1. Per-board performance from matches + match_scores
+    b_query = """
+    SELECT
+        m.id AS match_id,
+        m.rule_values_json,
+        m.played_at,
+        ms.player_id,
+        ms.score,
+        ms.rank_position,
+        ms.metrics_json,
+        p.name AS player_name,
+        p.nickname AS player_nickname,
+        p.color_hex
+    FROM match_scores ms
+    JOIN matches m ON ms.match_id = m.id
+    JOIN sessions s ON m.session_id = s.id
+    JOIN games g ON s.game_id = g.id
+    JOIN players p ON ms.player_id = p.id
+    WHERE (g.game_mode = 'board_turn' OR s.game_id LIKE '%mario_party%')
+    """
+    b_params: List[Any] = []
+    if not include_practice:
+        b_query += " AND m.is_practice = 0"
+    if game_id:
+        b_query += " AND s.game_id = ?"
+        b_params.append(game_id)
+
+    cursor.execute(b_query, b_params)
+    boards_map: Dict[str, Any] = {}
+    for row in cursor.fetchall():
+        rules = json.loads(row["rule_values_json"] or "{}")
+        metrics = json.loads(row["metrics_json"] or "{}")
+        board_name = rules.get("tablero") or "Tablero General"
+        if board_name not in boards_map:
+            boards_map[board_name] = {
+                "board_name": board_name,
+                "match_ids": set(),
+                "players": {},
+            }
+        b_entry = boards_map[board_name]
+        b_entry["match_ids"].add(row["match_id"])
+
+        pid = row["player_id"]
+        if pid not in b_entry["players"]:
+            b_entry["players"][pid] = {
+                "player_id": pid,
+                "name": row["player_name"],
+                "nickname": row["player_nickname"] or row["player_name"],
+                "color_hex": row["color_hex"] or "#6366f1",
+                "matches": 0,
+                "wins": 0,
+                "stars": 0,
+                "coins": 0,
+            }
+        ps = b_entry["players"][pid]
+        ps["matches"] += 1
+        ps["stars"] += int(metrics.get("stars", round(float(row["score"] or 0))) or 0)
+        ps["coins"] += int(metrics.get("coins", 0) or 0)
+        if int(row["rank_position"]) == 1:
+            ps["wins"] += 1
+
+    board_stats = []
+    for b_name, b_data in boards_map.items():
+        plist = []
+        for ps in b_data["players"].values():
+            mp = max(1, ps["matches"])
+            plist.append({
+                **ps,
+                "win_rate": round(ps["wins"] / mp * 100.0, 1),
+                "avg_stars": round(ps["stars"] / mp, 2),
+                "avg_coins": round(ps["coins"] / mp, 1),
+            })
+        plist.sort(key=lambda x: (-x["wins"], -x["avg_stars"], -x["avg_coins"]))
+        board_stats.append({
+            "board_name": b_name,
+            "times_played": len(b_data["match_ids"]),
+            "leader": plist[0] if plist else None,
+            "players": plist,
+        })
+    board_stats.sort(key=lambda x: (-x["times_played"], x["board_name"]))
+
+    # 2. Turn-by-turn event analytics (spaces, dice rolls, items, stars, minigames)
+    ev_query = """
+    SELECT
+        mte.*,
+        p.name AS player_name,
+        p.nickname AS player_nickname,
+        p.color_hex
+    FROM match_turn_events mte
+    JOIN matches m ON mte.match_id = m.id
+    JOIN sessions s ON m.session_id = s.id
+    JOIN games g ON s.game_id = g.id
+    JOIN players p ON mte.player_id = p.id
+    WHERE (g.game_mode = 'board_turn' OR s.game_id LIKE '%mario_party%')
+    """
+    ev_params: List[Any] = []
+    if not include_practice:
+        ev_query += " AND m.is_practice = 0"
+    if game_id:
+        ev_query += " AND s.game_id = ?"
+        ev_params.append(game_id)
+
+    cursor.execute(ev_query, ev_params)
+    space_counts: Dict[str, int] = {}
+    items_used_counts: Dict[str, int] = {}
+    player_turns: Dict[int, Dict[str, Any]] = {}
+    total_events = 0
+
+    for ev in cursor.fetchall():
+        total_events += 1
+        sp = ev["space_type"] or "blue"
+        space_counts[sp] = space_counts.get(sp, 0) + 1
+
+        i_used = (ev["item_used"] or "").strip()
+        if i_used:
+            items_used_counts[i_used] = items_used_counts.get(i_used, 0) + 1
+
+        pid = ev["player_id"]
+        if pid not in player_turns:
+            player_turns[pid] = {
+                "player_id": pid,
+                "name": ev["player_name"],
+                "nickname": ev["player_nickname"] or ev["player_name"],
+                "color_hex": ev["color_hex"] or "#6366f1",
+                "turns": 0,
+                "dice_sum": 0,
+                "dice_rolls": 0,
+                "max_roll": 0,
+                "blue_spaces": 0,
+                "red_spaces": 0,
+                "lucky_spaces": 0,
+                "bowser_spaces": 0,
+                "items_used": 0,
+                "items_gained": 0,
+                "items_lost": 0,
+                "stars_bought": 0,
+                "stars_stolen": 0,
+                "stars_lost": 0,
+                "minigames_won": 0,
+                "hidden_blocks": 0,
+                "jamboree_buddies": 0,
+            }
+        pt = player_turns[pid]
+        pt["turns"] += 1
+        roll = int(ev["dice_roll"] or 0)
+        if roll > 0:
+            pt["dice_sum"] += roll
+            pt["dice_rolls"] += 1
+            if roll > pt["max_roll"]:
+                pt["max_roll"] = roll
+        if sp == "blue":
+            pt["blue_spaces"] += 1
+        elif sp == "red":
+            pt["red_spaces"] += 1
+        elif sp == "lucky":
+            pt["lucky_spaces"] += 1
+        elif sp == "bowser":
+            pt["bowser_spaces"] += 1
+        if i_used:
+            pt["items_used"] += 1
+        if (ev["item_gained"] or "").strip():
+            pt["items_gained"] += 1
+        if (ev["item_lost"] or "").strip():
+            pt["items_lost"] += 1
+        if ev["bought_star"]:
+            pt["stars_bought"] += 1
+        if ev["stole_star"]:
+            pt["stars_stolen"] += 1
+        if ev["lost_star"]:
+            pt["stars_lost"] += 1
+        if ev["minigame_won"]:
+            pt["minigames_won"] += 1
+        if ev["hidden_block"]:
+            pt["hidden_blocks"] += 1
+        if ev["jamboree_buddy"]:
+            pt["jamboree_buddies"] += 1
+
+    player_turn_stats = []
+    for pt in player_turns.values():
+        avg_roll = round(pt["dice_sum"] / pt["dice_rolls"], 2) if pt["dice_rolls"] > 0 else 0.0
+        player_turn_stats.append({**pt, "avg_dice": avg_roll})
+    player_turn_stats.sort(key=lambda x: (-x["avg_dice"], -x["stars_bought"]))
+
+    space_distribution = [
+        {
+            "space_type": sp,
+            "count": cnt,
+            "pct": round(cnt / total_events * 100.0, 1) if total_events > 0 else 0.0,
+        }
+        for sp, cnt in sorted(space_counts.items(), key=lambda x: -x[1])
+    ]
+
+    top_items_used = [
+        {"item": item, "count": cnt}
+        for item, cnt in sorted(items_used_counts.items(), key=lambda x: -x[1])[:10]
+    ]
+
+    conn.close()
+    return {
+        "boards": board_stats,
+        "space_distribution": space_distribution,
+        "player_turn_stats": player_turn_stats,
+        "top_items_used": top_items_used,
+        "total_turn_events": total_events,
+    }
+
+
+@router.get("/recent_matches")
+def get_recent_matches(limit: int = 10, game_id: Optional[str] = None):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    query = """
     SELECT 
         m.id, m.match_number, m.match_type, m.rule_values_json, m.is_practice, m.played_at,
-        s.id AS session_id, s.title AS session_title,
-        g.name AS game_name, g.icon AS game_icon,
-        (SELECT COUNT(*) FROM match_races mr WHERE mr.match_id = m.id) AS rec_races
+        s.id AS session_id, s.title AS session_title, s.game_id,
+        g.name AS game_name, g.icon AS game_icon, g.game_mode,
+        (SELECT COUNT(*) FROM match_races mr WHERE mr.match_id = m.id) AS rec_races,
+        (SELECT COUNT(*) FROM match_turns mt WHERE mt.match_id = m.id) AS rec_turns
     FROM matches m
     JOIN sessions s ON m.session_id = s.id
     JOIN games g ON s.game_id = g.id
-    ORDER BY m.played_at DESC, m.id DESC
-    LIMIT ?
-    """, (limit,))
+    WHERE 1=1
+    """
+    params: List[Any] = []
+    if game_id:
+        query += " AND s.game_id = ?"
+        params.append(game_id)
+    query += " ORDER BY m.played_at DESC, m.id DESC LIMIT ?"
+    params.append(limit)
+    cursor.execute(query, params)
     matches = cursor.fetchall()
 
     result = []
     for m in matches:
         match_id = m["id"]
         race_count = get_match_race_count(m["rule_values_json"], m["match_type"], m["rec_races"])
+        turn_count = get_match_turn_count(m["rule_values_json"], m["rec_turns"]) if (m["game_mode"] == "board_turn" or (m["rec_turns"] or 0) > 0) else 0
         cursor.execute("""
-        SELECT ms.score, ms.rank_position, p.name, p.nickname, p.avatar_url, p.color_hex
+        SELECT ms.score, ms.rank_position, ms.metrics_json, p.name, p.nickname, p.avatar_url, p.color_hex
         FROM match_scores ms
         JOIN players p ON ms.player_id = p.id
         WHERE ms.match_id = ?
         ORDER BY ms.rank_position ASC, ms.score DESC
         """, (match_id,))
-        scores = [dict(s) for s in cursor.fetchall()]
+        scores = []
+        for s in cursor.fetchall():
+            sd = dict(s)
+            sd["metrics"] = json.loads(sd.pop("metrics_json", None) or "{}")
+            scores.append(sd)
 
         result.append({
             "id": m["id"],
             "session_id": m["session_id"],
             "session_title": m["session_title"],
+            "game_id": m["game_id"],
             "game_name": m["game_name"],
             "game_icon": m["game_icon"],
+            "game_mode": m["game_mode"] or "standard",
             "match_number": m["match_number"],
             "match_type": m["match_type"],
             "race_count": race_count,
+            "turn_count": turn_count,
             "recorded_races_count": m["rec_races"] or 0,
+            "recorded_turns_count": m["rec_turns"] or 0,
             "has_races": (m["rec_races"] or 0) > 0,
+            "has_turns": (m["rec_turns"] or 0) > 0,
             "is_practice": bool(m["is_practice"]),
             "played_at": str(m["played_at"]),
             "scores": scores
