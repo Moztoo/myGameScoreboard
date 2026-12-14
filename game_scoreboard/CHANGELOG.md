@@ -2,6 +2,15 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.0] - 2026-12-14
+### 🗺️ Mapa Inteligente Interactivo con Grafo de Casillas (12 Tableros)
+- **Motor de Grafo Interactivo (`board_maps.js`):** Mapa SVG interactivo para los **5 tableros de Mario Party Superstars** y los **7 tableros de Super Mario Party Jamboree**, con fichas en vivo usando el retrato de cada personaje, marcador de **⭐ Estrella actual** y puntos de referencia (`🛍️ Tienda`, `🏦 Banco`, `👻 Boo`).
+- **Auto-detección al tirar el dado:** Al ingresar la tirada de dado, el mapa calcula los caminos exactos a `K` casillas, resalta la ruta, mueve la ficha automáticamente (o ilumina bifurcaciones para elegir camino en 1 clic), selecciona la casilla final y detecta si pasó por **Estrella, Tienda, Banco o Boo** con accesos directos de 1 toque.
+- **Control manual y persistencia:** Botones **📍 Mover Ficha** (para Tubería Dorada / Teletransporte) y **⭐ Mover Estrella** (para reubicar la estrella tras comprarla), guardando las posiciones en la partida.
+- **Casillas reales vs Eventos de paso:** Boo, Tienda y Estrella ahora son exclusivamente **Eventos de Paso** (Etapa 4), dejando en Etapa 5 únicamente las casillas reales donde termina el turno (Azul, Roja, Suerte, Mala Suerte, Evento `?`, Objeto, VS, Bowser, Banco y Chance Time).
+
+---
+
 ## [1.7.2] - 2026-12-14
 ### 🕹️ Selector de Minijuegos, Casilla VS con Pozo Automático y Ruleta de Bowser
 - **Selector interactivo de Minijuegos (Superstars y Jamboree):** Catálogos filtrados por tipo (`FFA`, `2v2`, `1v3`, `Duelo`, `Batalla`, `Jefe/Aliado`), buscador instantáneo sin acentos, marca de repetidos (`✓`), botón **🎲 Al Azar** y top de **🕹️ Minijuegos Más Jugados** en analíticas de tablero.

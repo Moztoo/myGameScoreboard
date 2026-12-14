@@ -9,15 +9,19 @@ const BOARD_SPACE_TYPES = [
   { id: 'unlucky', label: 'Mala Suerte', emoji: '🟣', defaultCoins: -5, doubleOnLast5: false, badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/40' },
   { id: 'event', label: 'Evento ?', emoji: '❓', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-teal-500/20 text-teal-300 border-teal-500/40' },
   { id: 'item', label: 'Objeto', emoji: '🎒', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' },
-  { id: 'vs', label: 'VS / Duelo', emoji: '⚔️', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
+  { id: 'vs', label: 'VS', emoji: '⚔️', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
   { id: 'bowser', label: 'Bowser', emoji: '🐢', defaultCoins: -10, doubleOnLast5: false, badgeClass: 'bg-red-600/25 text-red-300 border-red-500/50' },
-  { id: 'bank', label: 'Banco', emoji: '🏦', defaultCoins: -3, doubleOnLast5: false, badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
-  { id: 'boo', label: 'Boo', emoji: '👻', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-slate-600/30 text-slate-200 border-slate-500/50' },
-  { id: 'shop', label: 'Tienda', emoji: '🛍️', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-pink-500/20 text-pink-300 border-pink-500/40' },
-  { id: 'star_event', label: 'Estrella / Especial', emoji: '⭐', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40' },
+  { id: 'bank', label: 'Banco (Cobra)', emoji: '🏦', defaultCoins: 15, doubleOnLast5: false, badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+  { id: 'chance_time', label: 'Chance Time', emoji: '🎰', defaultCoins: 0, doubleOnLast5: false, badgeClass: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40' },
 ];
 
-const BOARD_SPACE_MAP = Object.fromEntries(BOARD_SPACE_TYPES.map(s => [s.id, s]));
+// Legacy map entries kept for displaying older saved turns
+const BOARD_SPACE_MAP = {
+  ...Object.fromEntries(BOARD_SPACE_TYPES.map(s => [s.id, s])),
+  boo: { id: 'boo', label: 'Boo', emoji: '👻', defaultCoins: 0, badgeClass: 'bg-slate-600/30 text-slate-200 border-slate-500/50' },
+  shop: { id: 'shop', label: 'Tienda', emoji: '🛍️', defaultCoins: 0, badgeClass: 'bg-pink-500/20 text-pink-300 border-pink-500/40' },
+  star_event: { id: 'star_event', label: 'Especial', emoji: '⭐', defaultCoins: 0, badgeClass: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40' },
+};
 
 const MARIO_PARTY_ITEMS_META = [
   // Dice modifiers
@@ -96,6 +100,8 @@ let boardShowAllItemsFallback = false;
 let boardShopDrawerOpen = false;
 let boardMinigameSearchQuery = '';
 let boardVsSearchQuery = '';
+let boardMapVisible = true;
+let boardMapMoveMode = null; // null | 'move_player' | 'move_star'
 
 const BOWSER_MINIGAMES = {
   superstars: [
@@ -913,6 +919,9 @@ function startBoardCaptureMode() {
     turns.push(_makeDefaultBoardTurn(turns.length + 1, orderedPlayers));
   }
 
+  const boardGraph = typeof getBoardGraph === 'function' ? getBoardGraph(ruleValues.tablero) : null;
+  const starNodeId = ruleValues.star_node_id || (boardGraph ? boardGraph.defaultStarNodeId : 'n5');
+
   boardCaptureState = {
     sessionId: currentRecordingSession.id,
     editingMatchId: currentEditingMatchId,
@@ -929,9 +938,12 @@ function startBoardCaptureMode() {
     currentStage: 3,    // Turn 1 starts with empty backpack -> straight to Dice!
     turns,
     bonusStars,
+    boardGraph,
+    starNodeId,
   };
   boardShowAllItemsFallback = false;
   boardShopDrawerOpen = false;
+  boardMapMoveMode = null;
 
   showMatchModalStep('board_capture');
 
@@ -1178,6 +1190,9 @@ function renderBoardCaptureTurn() {
 
   // 3. Live Standings
   renderBoardLiveStandings();
+
+  // 3B. Interactive Smart Board Map (Level 3)
+  renderBoardSmartMap();
 
   // 4. Focused Stage Area (Single Player 5-Stage OR End-of-Turn Minigame)
   const container = document.getElementById('board-focused-stage-container');
@@ -1622,8 +1637,8 @@ function _renderStage4MidEventsHtml(player, ev, playerCoins) {
   return `
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 4 · Eventos en el Camino (${mids.length})</div>
-        <div class="text-[11px] text-slate-400">Tienda con precios automáticos, compra de estrella, banco, Boo...</div>
+        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 4 · Eventos de Paso (${mids.length})</div>
+        <div class="text-[11px] text-slate-400">Estrella, Tienda (precios automáticos), Boo y Banco de paso.</div>
       </div>
       <button type="button" onclick="boardSelectStage(5)" class="px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-xs font-bold transition">
         Ir a Casilla Final →
@@ -2537,6 +2552,7 @@ function setBoardIndividualDie(dieIdx, val) {
   if (!ev) return;
   ev.turn_stages.dice_rolls[dieIdx] = val;
   syncBoardEventFromStages(ev);
+  _autoEvaluateBoardMapForActiveDice();
   renderBoardCaptureTurn();
 }
 
@@ -2545,6 +2561,7 @@ function setBoardDiceModifier(val) {
   if (!ev) return;
   ev.turn_stages.dice_modifier = val;
   syncBoardEventFromStages(ev);
+  _autoEvaluateBoardMapForActiveDice();
   renderBoardCaptureTurn();
 }
 
@@ -2554,6 +2571,7 @@ function setBoardManualDiceTotal(val) {
   ev.turn_stages.dice_rolls = [Math.max(0, val)];
   ev.turn_stages.dice_modifier = 0;
   ev.dice_roll = Math.max(0, val);
+  _autoEvaluateBoardMapForActiveDice();
   renderBoardCaptureTurn();
 }
 
@@ -2847,6 +2865,12 @@ async function finishBoardCaptureMatchNow() {
     },
   }));
 
+  // Save final board map positions & star node into rule_values
+  if (boardCaptureState.boardGraph) {
+    boardCaptureState.ruleValues.star_node_id = boardCaptureState.starNodeId;
+    boardCaptureState.ruleValues.player_positions = recomputeBoardMapPositions(null, null);
+  }
+
   const payload = {
     match_type: boardCaptureState.matchType,
     rule_values: boardCaptureState.ruleValues,
@@ -3092,3 +3116,235 @@ function openBoardMatchDetailModal(matchId) {
   openModal('modal-board-match-detail');
   setTimeout(() => renderBoardStarsChart('bmd-stars-chart', match, false), 50);
 }
+
+// =============================================================================
+// SMART BOARD MAP CONTROLLER (AUTO-MOVE, JUNCTIONS & PASSING EVENT DETECTION)
+// =============================================================================
+function recomputeBoardMapPositions(upToTurnIdx = null, upToPlayerIdx = null) {
+  if (!boardCaptureState || !boardCaptureState.boardGraph) return {};
+  const startId = boardCaptureState.boardGraph.startNodeId;
+  const pos = {};
+  boardCaptureState.players.forEach(p => { pos[p.id] = startId; });
+
+  const maxTurn = upToTurnIdx !== null ? upToTurnIdx : boardCaptureState.turns.length - 1;
+  for (let tIdx = 0; tIdx <= maxTurn && tIdx < boardCaptureState.turns.length; tIdx++) {
+    const t = boardCaptureState.turns[tIdx];
+    for (let pIdx = 0; pIdx < boardCaptureState.players.length; pIdx++) {
+      if (tIdx === maxTurn && upToPlayerIdx !== null && pIdx >= upToPlayerIdx) break;
+      const p = boardCaptureState.players[pIdx];
+      const ev = (t.events || []).find(e => e.player_id === p.id);
+      if (!ev || !ev.turn_stages) continue;
+      if (ev.turn_stages.dest_node_id) {
+        pos[p.id] = ev.turn_stages.dest_node_id;
+      }
+    }
+  }
+  return pos;
+}
+
+function toggleBoardSmartMap() {
+  boardMapVisible = !boardMapVisible;
+  renderBoardSmartMap();
+}
+
+function toggleBoardMapMoveMode(mode) {
+  boardMapMoveMode = boardMapMoveMode === mode ? null : mode;
+  renderBoardSmartMap();
+}
+
+function _applyPathToActiveEvent(pathObj) {
+  const { ev, turn } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !pathObj) return;
+  ev.turn_stages.dest_node_id = pathObj.destNodeId;
+  ev.turn_stages.detected_pass_events = pathObj.passedEvents || [];
+
+  // Auto-set final space type & default coins based on the node landed on
+  const destType = pathObj.destNode?.type;
+  if (destType && destType !== 'start' && BOARD_SPACE_MAP[destType]) {
+    ev.space_type = destType;
+    const sp = BOARD_SPACE_MAP[destType];
+    const isLast5 = ev.turn_stages.last_five_turns || ((boardCaptureState.totalTurns - turn.turn_number) < 5);
+    let coins = sp.defaultCoins;
+    if (isLast5 && sp.doubleOnLast5) coins *= 2;
+    ev.turn_stages.space_coins_delta = coins;
+  }
+  syncBoardEventFromStages(ev);
+}
+
+function _autoEvaluateBoardMapForActiveDice() {
+  if (!boardCaptureState || !boardCaptureState.boardGraph || boardCaptureState.activeSlot === 'minigame') return;
+  const { player, ev } = _getActiveBoardPlayerAndEvent();
+  if (!player || !ev || !ev.dice_roll || ev.dice_roll <= 0) return;
+
+  const prePos = recomputeBoardMapPositions(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot);
+  const startNodeId = prePos[player.id] || boardCaptureState.boardGraph.startNodeId;
+  const paths = computeReachablePaths(boardCaptureState.boardGraph, startNodeId, ev.dice_roll, boardCaptureState.starNodeId);
+
+  if (paths.length === 1) {
+    _applyPathToActiveEvent(paths[0]);
+  } else if (paths.length > 1) {
+    // Clear previous dest if no longer valid for new dice roll
+    if (!paths.some(p => p.destNodeId === ev.turn_stages.dest_node_id)) {
+      ev.turn_stages.dest_node_id = null;
+      ev.turn_stages.detected_pass_events = [];
+    }
+  }
+}
+
+function selectBoardReachablePath(destNodeId) {
+  if (!boardCaptureState || !boardCaptureState.boardGraph) return;
+  const { player, ev } = _getActiveBoardPlayerAndEvent();
+  if (!player || !ev) return;
+
+  const prePos = recomputeBoardMapPositions(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot);
+  const startNodeId = prePos[player.id] || boardCaptureState.boardGraph.startNodeId;
+  const paths = computeReachablePaths(boardCaptureState.boardGraph, startNodeId, ev.dice_roll, boardCaptureState.starNodeId);
+  const chosen = paths.find(p => p.destNodeId === destNodeId);
+  if (chosen) {
+    _applyPathToActiveEvent(chosen);
+    renderBoardCaptureTurn();
+  }
+}
+
+function onBoardMapNodeClick(nodeId) {
+  if (!boardCaptureState || !boardCaptureState.boardGraph) return;
+
+  if (boardMapMoveMode === 'move_star') {
+    boardCaptureState.starNodeId = nodeId;
+    boardMapMoveMode = null;
+    showToast('⭐ Posición de la Estrella actualizada en el mapa', 'success');
+    renderBoardCaptureTurn();
+    return;
+  }
+
+  if (boardMapMoveMode === 'move_player') {
+    const { ev } = _getActiveBoardPlayerAndEvent();
+    if (ev) {
+      const node = boardCaptureState.boardGraph.nodes.find(n => n.id === nodeId);
+      ev.turn_stages.dest_node_id = nodeId;
+      if (node && node.type !== 'start' && BOARD_SPACE_MAP[node.type]) {
+        ev.space_type = node.type;
+      }
+      syncBoardEventFromStages(ev);
+    }
+    boardMapMoveMode = null;
+    showToast('📍 Ficha movida manualmente', 'success');
+    renderBoardCaptureTurn();
+    return;
+  }
+
+  // Normal mode: clicking a pulsing destination node selects that branch path
+  selectBoardReachablePath(nodeId);
+}
+
+function applyDetectedPassingEvent(passType) {
+  if (!boardCaptureState) return;
+  if (passType === 'shop') {
+    boardShopDrawerOpen = true;
+    boardCaptureState.currentStage = 4;
+    renderBoardCaptureTurn();
+  } else if (passType === 'bank') {
+    addBoardMidEvent('bank_pay');
+    showToast('🏦 -3🪙 por pasar por el Banco', 'success');
+  } else if (passType === 'boo') {
+    addBoardMidEvent('boo_coins');
+    boardCaptureState.currentStage = 4;
+    renderBoardCaptureTurn();
+  } else if (passType === 'star') {
+    addBoardMidEvent('bought_star');
+    boardMapMoveMode = 'move_star';
+    showToast('⭐ ¡Estrella comprada! Toca en el mapa dónde apareció la nueva Estrella', 'success');
+    renderBoardSmartMap();
+  }
+}
+
+function renderBoardSmartMap() {
+  const panel = document.getElementById('board-smart-map-panel');
+  const svgWrap = document.getElementById('board-smart-map-svg-wrap');
+  const pathsBar = document.getElementById('board-smart-map-paths-bar');
+  const titleEl = document.getElementById('board-map-title-label');
+  if (!panel || !svgWrap || !pathsBar) return;
+
+  if (!boardCaptureState || !boardCaptureState.boardGraph || !boardMapVisible) {
+    panel.classList.add('hidden');
+    return;
+  }
+  panel.classList.remove('hidden');
+
+  const graph = boardCaptureState.boardGraph;
+  if (titleEl) titleEl.textContent = `${graph.name} · Mapa Inteligente`;
+
+  const btnMoveP = document.getElementById('btn-map-move-player');
+  const btnMoveS = document.getElementById('btn-map-move-star');
+  if (btnMoveP) {
+    btnMoveP.className = boardMapMoveMode === 'move_player'
+      ? 'px-2 py-0.5 rounded-lg bg-indigo-600 border border-indigo-400 text-[10px] font-black text-white shadow'
+      : 'px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-indigo-600/25 border border-slate-700 text-[10px] font-bold text-slate-300 transition';
+  }
+  if (btnMoveS) {
+    btnMoveS.className = boardMapMoveMode === 'move_star'
+      ? 'px-2 py-0.5 rounded-lg bg-amber-500 border border-amber-300 text-[10px] font-black text-slate-950 shadow'
+      : 'px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-amber-500/25 border border-slate-700 text-[10px] font-bold text-amber-300 transition';
+  }
+
+  const isMinigame = boardCaptureState.activeSlot === 'minigame';
+  const { player, ev } = isMinigame ? { player: null, ev: null } : _getActiveBoardPlayerAndEvent();
+
+  // Compute positions up to the active player (and show active player on dest_node_id if already chosen)
+  const positions = recomputeBoardMapPositions(
+    boardCaptureState.currentTurnIdx,
+    isMinigame ? null : boardCaptureState.activeSlot
+  );
+  const preMoveStartId = player ? (positions[player.id] || graph.startNodeId) : null;
+  if (player && ev && ev.turn_stages?.dest_node_id) {
+    positions[player.id] = ev.turn_stages.dest_node_id;
+  }
+
+  const reachablePaths = (player && ev && ev.dice_roll > 0)
+    ? computeReachablePaths(graph, preMoveStartId, ev.dice_roll, boardCaptureState.starNodeId)
+    : [];
+
+  svgWrap.innerHTML = renderInteractiveBoardMapSvg(graph, {
+    playerPositions: positions,
+    players: boardCaptureState.players,
+    playerMetrics: boardCaptureState.playerMetrics,
+    activePlayerId: player ? player.id : null,
+    starNodeId: boardCaptureState.starNodeId,
+    reachablePaths,
+    selectedPathDestId: ev?.turn_stages?.dest_node_id || null,
+    moveMode: boardMapMoveMode,
+  });
+
+  // Render contextual instructions / junction path selector / detected passing events bar
+  const parts = [];
+  if (boardMapMoveMode === 'move_star') {
+    parts.push(`<div class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200 font-bold">⭐ Modo Mover Estrella: haz clic en cualquier casilla del mapa para ubicar la nueva Estrella.</div>`);
+  } else if (boardMapMoveMode === 'move_player') {
+    parts.push(`<div class="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/50 text-xs text-indigo-200 font-bold">📍 Modo Mover Ficha: haz clic en cualquier casilla del mapa para colocar a ${player ? (player.nickname || player.name) : 'el jugador'}.</div>`);
+  } else if (reachablePaths.length > 1) {
+    const passLabels = { shop: '🛍️ Tienda', bank: '🏦 Banco', boo: '👻 Boo', star: '⭐ Estrella' };
+    const pathChips = reachablePaths.map((rp, idx) => {
+      const sp = BOARD_SPACE_MAP[rp.destNode?.type] || BOARD_SPACE_TYPES[0];
+      const sel = ev?.turn_stages?.dest_node_id === rp.destNodeId;
+      const passStr = rp.passedEvents.length > 0 ? ` · pasa: ${rp.passedEvents.map(pe => passLabels[pe] || pe).join(', ')}` : '';
+      return `<button type="button" onclick="selectBoardReachablePath('${rp.destNodeId}')" class="px-2.5 py-1 rounded-xl border text-[11px] font-bold transition ${sel ? 'bg-amber-500/25 text-amber-100 border-amber-400 shadow' : 'bg-slate-900 text-slate-200 border-emerald-500/40 hover:border-amber-400'}">Ruta ${idx + 1}: ${sp.emoji} ${sp.label}${passStr}</button>`;
+    }).join('');
+    parts.push(`<div class="space-y-1"><div class="text-[10px] font-bold uppercase text-emerald-300 om-mono">🔀 Bifurcación detectada (elige qué camino tomó):</div><div class="flex flex-wrap gap-1.5">${pathChips}</div></div>`);
+  }
+
+  // Detected passing events on the chosen/unique path
+  const detectedPass = ev?.turn_stages?.detected_pass_events || [];
+  if (detectedPass.length > 0 && !isMinigame) {
+    const passBtns = detectedPass.map(pe => {
+      if (pe === 'star') return `<button type="button" onclick="applyDetectedPassingEvent('star')" class="px-2.5 py-1 rounded-xl bg-yellow-500/20 hover:bg-yellow-500/35 border border-yellow-400 text-yellow-200 text-[11px] font-black transition">⭐ Pasó por Estrella · Comprar (-20🪙, +1⭐)</button>`;
+      if (pe === 'shop') return `<button type="button" onclick="applyDetectedPassingEvent('shop')" class="px-2.5 py-1 rounded-xl bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400 text-pink-200 text-[11px] font-black transition">🛍️ Pasó por Tienda · Abrir Tienda</button>`;
+      if (pe === 'bank') return `<button type="button" onclick="applyDetectedPassingEvent('bank')" class="px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400 text-amber-200 text-[11px] font-black transition">🏦 Pasó por Banco · Pagar (-3🪙)</button>`;
+      if (pe === 'boo') return `<button type="button" onclick="applyDetectedPassingEvent('boo')" class="px-2.5 py-1 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400 text-purple-200 text-[11px] font-black transition">👻 Pasó por Boo · Robar</button>`;
+      return '';
+    }).join('');
+    parts.push(`<div class="flex flex-wrap items-center gap-1.5"><span class="text-[10px] font-bold uppercase text-sky-300 om-mono">✨ Detectado en su camino:</span>${passBtns}</div>`);
+  }
+
+  pathsBar.innerHTML = parts.join('');
+}
+
