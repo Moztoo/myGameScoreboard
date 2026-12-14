@@ -2,6 +2,14 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.7.2] - 2026-12-14
+### 🕹️ Selector de Minijuegos, Casilla VS con Pozo Automático y Ruleta de Bowser
+- **Selector interactivo de Minijuegos (Superstars y Jamboree):** Catálogos filtrados por tipo (`FFA`, `2v2`, `1v3`, `Duelo`, `Batalla`, `Jefe/Aliado`), buscador instantáneo sin acentos, marca de repetidos (`✓`), botón **🎲 Al Azar** y top de **🕹️ Minijuegos Más Jugados** en analíticas de tablero.
+- **Casilla VS (`⚔️ VS / Duelo`):** Dispara automáticamente el panel de Minijuego VS adicional con buscador de minijuego, apuesta por jugador (`5–30🪙`), cálculo de Pozo Total, selector de posiciones (`1º–4º`) y reparto automático de monedas netas a todos los jugadores.
+- **Casilla de Bowser (`🐢 Bowser`):** Ruleta con evaluación automática del estado actual de monedas y estrellas: Quitar monedas, Mitad de monedas, Quitar 1 Estrella (con detección automática si tiene `0⭐`), **Revolución de Bowser** (reparte monedas en partes iguales entre todos), Todos pierden, Caridad y **🔥 Minijuego de Bowser** con selector de minijuego, castigo y marcado de perdedores.
+
+---
+
 ## [1.7.1] - 2026-12-14
 ### 🎒 Mochila Automática de Objetos, Tiendas con Precios Oficiales y Turnos en 2 Toques
 - **Inventario en vivo por jugador (0–3 objetos):** El sistema rastrea automáticamente los objetos ganados, comprados, robados y consumidos. Si la mochila está vacía, el turno arranca directo en el Dado; si tiene objetos, Etapa 1 muestra solo los objetos que posee.

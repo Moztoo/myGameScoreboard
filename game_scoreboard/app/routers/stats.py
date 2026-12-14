@@ -382,12 +382,33 @@ def get_board_analytics(game_id: Optional[str] = None, include_practice: bool = 
         for item, cnt in sorted(items_used_counts.items(), key=lambda x: -x[1])[:10]
     ]
 
+    # 3. Top minigames played
+    mg_query = """
+    SELECT mt.minigame_name, COUNT(*) AS cnt
+    FROM match_turns mt
+    JOIN matches m ON mt.match_id = m.id
+    JOIN sessions s ON m.session_id = s.id
+    JOIN games g ON s.game_id = g.id
+    WHERE (g.game_mode = 'board_turn' OR s.game_id LIKE '%mario_party%')
+      AND mt.minigame_name IS NOT NULL AND TRIM(mt.minigame_name) != ''
+    """
+    mg_params: List[Any] = []
+    if not include_practice:
+        mg_query += " AND m.is_practice = 0"
+    if game_id:
+        mg_query += " AND s.game_id = ?"
+        mg_params.append(game_id)
+    mg_query += " GROUP BY mt.minigame_name ORDER BY cnt DESC, mt.minigame_name ASC LIMIT 10"
+    cursor.execute(mg_query, mg_params)
+    top_minigames = [{"name": r["minigame_name"], "count": r["cnt"]} for r in cursor.fetchall()]
+
     conn.close()
     return {
         "boards": board_stats,
         "space_distribution": space_distribution,
         "player_turn_stats": player_turn_stats,
         "top_items_used": top_items_used,
+        "top_minigames": top_minigames,
         "total_turn_events": total_events,
     }
 

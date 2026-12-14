@@ -551,8 +551,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.7.1"
-    assert "1.7.1" in cl_data["changelog"]
+    assert cl_data["version"] == "1.7.2"
+    assert "1.7.2" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -1238,3 +1238,69 @@ def test_mario_party_turn_stages_and_cross_player_steal():
     assert t1_ev_p2["turn_order"] == 1
     assert t1_ev_p2["turn_stages"]["dice_rolls"] == [6, 6]
     assert len(t1_ev_p2["turn_stages"]["mid_events"]) == 2
+
+
+def test_mario_party_vs_and_bowser_multi_player_deltas():
+    """Verify VS minigame and Bowser space events apply extra_player_deltas across all players."""
+    p1 = client.post("/api/players", json={"name": "VS Uno", "nickname": "V1", "color_hex": "#ef4444"}).json()
+    p2 = client.post("/api/players", json={"name": "VS Dos", "nickname": "V2", "color_hex": "#3b82f6"}).json()
+
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_party_jamboree",
+        "title": "VS & Bowser Test",
+        "player_ids": [p1["id"], p2["id"]],
+    }).json()
+
+    # Turn 1: p1 lands on VS space (10 coin stake, 20 pot -> p2 wins +10 net, p1 loses -10 net)
+    # Then p2 lands on Bowser space -> Bowser Revolution / Everyone loses -5 coins
+    res = client.post(f"/api/sessions/{sess['id']}/matches", json={
+        "match_type": "Tablero Mario Party (Reglas Party)",
+        "rule_values": {"tablero": "🌋 Fortaleza del Rey Bowser", "turnos": "10 turnos"},
+        "scores": [
+            {"player_id": p1["id"], "score": 0, "rank_position": 1, "metrics": {"character": "Mario"}},
+            {"player_id": p2["id"], "score": 0, "rank_position": 2, "metrics": {"character": "Bowser"}},
+        ],
+        "turns": [
+            {
+                "turn_number": 1,
+                "minigame_type": "FFA",
+                "minigame_name": "Sandwiched (Atrapado)",
+                "minigame_winners": [p1["id"]],
+                "minigame_coins": 10,
+                "events": [
+                    {
+                        "player_id": p1["id"],
+                        "turn_order": 1,
+                        "dice_roll": 6,
+                        "space_type": "vs",
+                        "coins_delta": -10,
+                        "stars_delta": 0,
+                        "turn_stages": {
+                            "vs_event": {"minigame_name": "Dice Duel", "stake": 10},
+                            "extra_player_deltas": [{"player_id": p2["id"], "coins_delta": 10, "stars_delta": 0}],
+                        },
+                    },
+                    {
+                        "player_id": p2["id"],
+                        "turn_order": 2,
+                        "dice_roll": 3,
+                        "space_type": "bowser",
+                        "coins_delta": -5,
+                        "stars_delta": 0,
+                        "turn_stages": {
+                            "bowser_event": {"type": "bowser_minigame", "label": "Bowser MG: Bowser's Claw"},
+                            "extra_player_deltas": [{"player_id": p1["id"], "coins_delta": -5, "stars_delta": 0}],
+                        },
+                    },
+                ],
+            }
+        ],
+    })
+    assert res.status_code == 200
+    m = res.json()["matches"][0]
+    by_pid = {sc["player_id"]: sc for sc in m["scores"]}
+    # p1: 10 start - 10 VS + 10 minigame - 5 Bowser = 5 coins
+    # p2: 10 start + 10 VS - 5 Bowser = 15 coins
+    assert by_pid[p1["id"]]["metrics"]["coins"] == 5
+    assert by_pid[p2["id"]]["metrics"]["coins"] == 15
+    assert by_pid[p2["id"]]["rank_position"] == 1

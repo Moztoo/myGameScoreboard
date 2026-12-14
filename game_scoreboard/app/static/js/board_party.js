@@ -94,6 +94,126 @@ function getShopCatalogForCurrentGame() {
 
 let boardShowAllItemsFallback = false;
 let boardShopDrawerOpen = false;
+let boardMinigameSearchQuery = '';
+let boardVsSearchQuery = '';
+
+const BOWSER_MINIGAMES = {
+  superstars: [
+    'Bowser\'s Big Blast (Ruleta de Bowser)',
+    'Dark \'n\' Crispy',
+    'Face Lift (Bowser)',
+    'Hot Rope Jump (Bowser)',
+    'Bumper Balls (Bowser)',
+    'Tug o\' War (Bowser)',
+    'Piranha\'s Pursuit (Bowser)',
+  ],
+  jamboree: [
+    'Bowser\'s Kaboom Squad',
+    'Bowser\'s Claw',
+    'Lava Leap (Bowser)',
+    'Bowser\'s Crash Course',
+    'Impostor Bowser\'s Gauntlet',
+    'Thwomp Stomp (Bowser)',
+    'Laser Dodge (Bowser)',
+  ],
+};
+
+const SUPERSTARS_MINIGAMES = {
+  FFA: [
+    'Bumper Balls (Bolas Locas)', 'Mushroom Mix-Up (Seta-Lío)', 'Booksquirm (Aplastamiento de Libros)',
+    'Hot Rope Jump (Salto a la Comba)', 'Pushy Penguins (Pingüinos Empujadores)', 'Shy Guy Says (Dice Shy Guy)',
+    'Snowball Summit (Guerra de Bolas)', 'Crazy Cutters (Cortadores Locos)', 'Face Lift (Cambio de Cara)',
+    'Cast Aways (Pescadores)', 'Hammer Drop (Lluvia de Martillos)', 'Tippy Traverse (Puente Inestable)',
+    'Paths of Peril (Sendero Peligroso)', 'Sneak \'n\' Snore (Chomp Dormido)', 'Bumper Balloon Cars',
+    'Catch You Letter (Cartas al Vuelo)', 'Coney Island (Helados Gigantes)', 'Dark \'n\' Crispy',
+    'Dizzy Dancing (Baile Mareado)', 'Goomba Spotting (Cuenta Goombas)', 'Ice Rink Risk (Pista de Hielo)',
+    'Leaf Leap (Salto de Hojas)', 'Messy Memory (Memoria Desordenada)', 'Monty\'s Revenge',
+    'Night Light Fright (Luz de Linterna)', 'Paint Misbehavin\'', 'Parasol Plummet (Caída en Parasol)',
+    'Peasant\'s Pantry', 'Piranha\'s Pursuit', 'Pokey Pummel (Golpea al Pokey)',
+    'Rapid River Race', 'Rockin\' Raceway', 'Roll Call (Conteo Loco)', 'Shell Soccer',
+    'Sky Pilots', 'Snow Whirled', 'Spin Doctor', 'Storm Chasers', 'Tackle Takedown',
+    'Trace Race (Sigue la Línea)', 'Tread Carefully (Tanques)', 'Trap Ease Artist',
+    'What Goes Up...', 'X-Ray Payday',
+  ],
+  '2v2': [
+    'Dungeon Duos (Dúo en la Mazmorra)', 'Eatsa Pizza (Come-Pizza)', 'Bobsled Run (Carrera en Trineo)',
+    'Balloon Burst (Explota Globos)', 'Bombs Away (Bombas Fuera)', 'Burnstile',
+    'Cashapult (Catapulta de Monedas)', 'Etch \'n\' Catch', 'Handcar Havoc (Vagoneta Loca)',
+    'Jump, Man', 'Later Skater', 'Paint Misbehavin\' (2v2)', 'Picking Panic',
+    'Revers-a-Bomb', 'Rocky Road', 'Speed Hockey', 'Slot Trot', 'Toadstool Titan',
+    'Vine With Me', 'Winner or Dinner',
+  ],
+  '1v3': [
+    'Tug o\' War (Tira y Afloja)', 'Bowser\'s Big Blast (Ruleta de Bowser)', 'Archer-ival (Tiro al Blanco)',
+    'Boulder Ball (Bola Rodante)', 'Cheep Cheep Chase', 'Coconut Conk (Cocos)',
+    'Goomba Bowling', 'Hide and Sneak (Escondidas)', 'Look Away (Mira Hacia Otro Lado)',
+    'Money Belts', 'Piranha\'s Pursuit (1v3)', 'Quicksand Cache', 'River Raiders',
+    'Spotlight Swim', 'Tidal Toss', 'Tube It or Lose It',
+  ],
+  Duelo: [
+    'Ticktock Hop (Salto del Reloj)', 'Spin Off', 'Quick Draw Corks', 'Mass Meteor',
+    'Vine Country', 'Motor Rooter', 'Fowl Play', 'Crowd Cover',
+  ],
+  Batalla: [
+    'Bowser\'s Big Blast (Batalla)', 'Bumper Balls (Batalla)', 'Mushroom Mix-Up (Batalla)',
+    'Hot Rope Jump (Batalla)', 'Crazy Cutters (Batalla)', 'Face Lift (Batalla)',
+  ],
+  Jefe: [
+    'Bowser\'s Big Blast', 'Chance Time / Evento Especial',
+  ],
+};
+
+const JAMBOREE_MINIGAMES = {
+  FFA: [
+    'Sandwiched (Atrapado)', 'Gate Key-pers (Llave Maestra)', 'Hot Cross Blocks',
+    'Cookie Cutters (Cortagalletas)', 'Granite Getaway', 'Sled to the Edge',
+    'Domino Effect (Efecto Dominó)', 'Thwomp the Difference', 'Light-Wave Battle',
+    'Snow Brawl', 'Bumper-to-Bumper', 'Big-Top Quiz (Quiz de Circo)',
+    'Broozer Bash', 'Camera-Ready', 'Cold Front', 'Defuse or Lose',
+    'Fast Food Frenzy', 'Fuzzy Heights', 'Goomba Lagoon Race', 'Gold Rush',
+    'Hammer It Home', 'Jump the Gun', 'Lumber Tumble', 'Night Lights',
+    'On-Again, Off-Again', 'Pickax Dash', 'Platform Peril', 'Piranha Plant Panic',
+    'Rhythm Kitchen', 'Scare-ousel', 'Shadow Play', 'Slappy-Go-Round',
+    'Squeeze Play', 'Stamp Out!', 'Sunset Standoff', 'Three Throw',
+    'Tiny Triathlon', 'Trampleline', 'Unfriendly Skies', 'Wiggler\'s Race',
+  ],
+  '2v2': [
+    'Two-on-Two Hoops', 'Pair-a-Sailing', 'Double-Team Dig', 'Snowball Slalom',
+    'Coin Conveyor', 'Paddle Battle', 'Sync or Swim', 'Trolley Trouble',
+    'Balloon Busters', 'Boxed In', 'Cart-astrophe', 'Claw Machine Duo',
+    'Magma Raft', 'Pizza Partners', 'Rail Riders', 'Sky-High Seesaw',
+  ],
+  '1v3': [
+    'Blame It on the Crane', 'Bowser\'s Claw', 'Cannonball Chaos', 'Chomp\'s Chomping Ground',
+    'Laser Dodge', 'Lava Leap', 'Mega-Broom Sweep', 'Pinball Peril',
+    'Roller Coaster Escape', 'Sandstorm Surge', 'Spike Ball Barrage', 'Spotlight Chase',
+    'Thwomp Stomp', 'UFO Abduction',
+  ],
+  Duelo: [
+    'Quick-Draw Showdown', 'Dice Duel', 'Hammer Duel', 'Bumper Duel',
+    'Bridge Balance Duel', 'Coin Grab Duel', 'Target Shootout',
+  ],
+  Batalla: [
+    'Bowser\'s Kaboom Squad', 'Light-Wave Battle', 'Granite Getaway (Batalla)',
+    'Sandwiched (Batalla)', 'Cookie Cutters (Batalla)', 'Domino Effect (Batalla)',
+  ],
+  Jefe: [
+    'Aliado: Mario (Showdown)', 'Aliado: Luigi (Showdown)', 'Aliado: Peach (Showdown)',
+    'Aliado: Daisy (Showdown)', 'Aliado: Yoshi (Showdown)', 'Aliado: Wario (Showdown)',
+    'Aliado: Waluigi (Showdown)', 'Aliado: Rosalina (Showdown)', 'Aliado: Donkey Kong (Showdown)',
+    'Aliado: Bowser Jr. (Showdown)', 'Jefe: Impostor Bowser',
+  ],
+};
+
+function _normalizeTextForSearch(str) {
+  return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function getMinigamesForCurrentGame(mgType) {
+  const gid = (boardCaptureState?.game?.id || '').toLowerCase();
+  const catalog = gid.includes('jamboree') ? JAMBOREE_MINIGAMES : SUPERSTARS_MINIGAMES;
+  return catalog[mgType] || catalog.FFA || [];
+}
 
 const BOARD_CHARACTER_FALLBACKS = {
   'Goomba': { emoji: '🍄', bg: 'from-amber-700 to-amber-900' },
@@ -459,6 +579,7 @@ function renderBoardAnalytics(data) {
   const pStats = (data && data.player_turn_stats) || [];
   const spaces = (data && data.space_distribution) || [];
   const topItems = (data && data.top_items_used) || [];
+  const topMinigames = (data && data.top_minigames) || [];
 
   if (pStats.length === 0 && spaces.length === 0) {
     telemetryEl.innerHTML = `<div class="text-center py-6 text-slate-500 text-xs">Registra turnos en Modo Captura Turno a Turno para ver telemetría de dados, casillas y objetos.</div>`;
@@ -496,6 +617,10 @@ function renderBoardAnalytics(data) {
     ? topItems.map(it => `<span class="px-2 py-0.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-200 text-[11px] font-semibold">🎒 ${it.item} <strong class="text-amber-300">×${it.count}</strong></span>`).join('')
     : `<span class="text-[11px] text-slate-500">Sin objetos registrados aún.</span>`;
 
+  const minigamesHtml = topMinigames.length > 0
+    ? topMinigames.map(mg => `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-200 text-[11px] font-semibold">🕹️ ${mg.name} <strong class="text-amber-300">×${mg.count}</strong></span>`).join('')
+    : '';
+
   telemetryEl.innerHTML = `
     <div class="space-y-1.5">
       <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 om-mono">🎲 Telemetría por Jugador (Turno a Turno)</div>
@@ -526,6 +651,12 @@ function renderBoardAnalytics(data) {
       <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 om-mono">🎒 Objetos Más Usados</div>
       <div class="flex flex-wrap gap-1.5">${itemsHtml}</div>
     </div>
+    ${minigamesHtml ? `
+      <div class="space-y-1.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 om-mono">🕹️ Minijuegos Más Jugados</div>
+        <div class="flex flex-wrap gap-1.5">${minigamesHtml}</div>
+      </div>
+    ` : ''}
   `;
 }
 
@@ -904,6 +1035,12 @@ function recomputeBoardRunningTotals(upToTurnIdx = null) {
         if (me.target_player_id && totals[me.target_player_id] && me.target_player_id !== ev.player_id) {
           totals[me.target_player_id].coins = Math.max(0, totals[me.target_player_id].coins + (parseInt(me.target_coins_delta || 0, 10) || 0));
           totals[me.target_player_id].stars = Math.max(0, totals[me.target_player_id].stars + (parseInt(me.target_stars_delta || 0, 10) || 0));
+        }
+      });
+      (stages.extra_player_deltas || []).forEach(ex => {
+        if (ex && ex.player_id && totals[ex.player_id] && ex.player_id !== ev.player_id) {
+          totals[ex.player_id].coins = Math.max(0, totals[ex.player_id].coins + (parseInt(ex.coins_delta || 0, 10) || 0));
+          totals[ex.player_id].stars = Math.max(0, totals[ex.player_id].stars + (parseInt(ex.stars_delta || 0, 10) || 0));
         }
       });
 
@@ -1525,6 +1662,9 @@ function _renderStage5FinalSpaceHtml(ev, isLast5Default) {
 
     <div class="flex flex-wrap gap-1.5">${spaceBtns}</div>
 
+    ${ev.space_type === 'vs' ? _renderVsSpacePanelHtml(ev) : ''}
+    ${ev.space_type === 'bowser' ? _renderBowserSpacePanelHtml(ev) : ''}
+
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
       <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
         <div class="flex items-center justify-between">
@@ -1556,9 +1696,488 @@ function _renderStage5FinalSpaceHtml(ev, isLast5Default) {
   `;
 }
 
+// --- VS SPACE INTERACTIVE PANEL (EXTRA VS MINIGAME + PLACEMENTS + COINS) ---
+function _ensureVsEvent(ev) {
+  if (!ev.turn_stages.vs_event) {
+    ev.turn_stages.vs_event = {
+      minigame_name: '',
+      stake: 10,
+      placements: boardCaptureState.players.map((p, idx) => ({
+        player_id: p.id,
+        place: idx + 1,
+        net_coins: 0,
+      })),
+    };
+  }
+  return ev.turn_stages.vs_event;
+}
+
+function _recalcVsPayouts(vsEv, activePlayerId) {
+  const stake = parseInt(vsEv.stake || 0, 10) || 0;
+  const n = vsEv.placements.length;
+  const pot = stake * n;
+  // Standard Mario Party VS pot split: 2P -> 100%/0%, 3P+ -> 70%/30%/0%
+  vsEv.placements.forEach(pl => {
+    let won = 0;
+    if (n === 2) {
+      won = pl.place === 1 ? pot : 0;
+    } else if (n >= 3) {
+      if (pl.place === 1) won = Math.round(pot * 0.7);
+      else if (pl.place === 2) won = pot - Math.round(pot * 0.7);
+      else won = 0;
+    }
+    pl.net_coins = won - stake;
+  });
+  _applyVsEventToStages(vsEv, activePlayerId);
+}
+
+function _applyVsEventToStages(vsEv, activePlayerId) {
+  const { ev } = _getActiveBoardPlayerAndEvent();
+  if (!ev) return;
+  const extra = [];
+  let myCoins = 0;
+  vsEv.placements.forEach(pl => {
+    const net = parseInt(pl.net_coins || 0, 10) || 0;
+    if (pl.player_id === activePlayerId) myCoins = net;
+    else extra.push({ player_id: pl.player_id, coins_delta: net, stars_delta: 0 });
+  });
+  ev.turn_stages.space_coins_delta = myCoins;
+  ev.turn_stages.extra_player_deltas = extra;
+  syncBoardEventFromStages(ev);
+}
+
+function _renderVsSpacePanelHtml(ev) {
+  const vsEv = _ensureVsEvent(ev);
+  const vsCatalog = [
+    ...getMinigamesForCurrentGame('Batalla'),
+    ...getMinigamesForCurrentGame('Duelo'),
+    ...getMinigamesForCurrentGame('FFA'),
+  ];
+  const uniqueCatalog = Array.from(new Set(vsCatalog));
+  const qNorm = _normalizeTextForSearch(boardVsSearchQuery);
+  const filtered = qNorm ? uniqueCatalog.filter(n => _normalizeTextForSearch(n).includes(qNorm)) : uniqueCatalog.slice(0, 18);
+  const pot = (vsEv.stake || 0) * vsEv.placements.length;
+
+  const playersRows = vsEv.placements.map((pl, idx) => {
+    const p = boardCaptureState.players.find(x => x.id === pl.player_id);
+    if (!p) return '';
+    const charName = boardCaptureState.playerMetrics[p.id]?.character || '';
+    const placeBtns = Array.from({ length: vsEv.placements.length }, (_, i) => i + 1).map(pos => {
+      const active = pl.place === pos;
+      const medal = pos === 1 ? '1º' : pos === 2 ? '2º' : pos === 3 ? '3º' : `${pos}º`;
+      return `<button type="button" onclick="setVsPlayerPlace(${p.id}, ${pos})" class="w-7 h-7 rounded-lg border text-[11px] font-black transition ${active ? (pos === 1 ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-indigo-600 text-white border-indigo-400') : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'}">${medal}</button>`;
+    }).join('');
+    return `
+      <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          ${getBoardCharacterPortraitHtml(charName, 'w-8 h-8', p.color_hex)}
+          <span class="text-xs font-bold text-white truncate">${p.nickname || p.name}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1">${placeBtns}</div>
+          <div class="flex items-center gap-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-0.5">
+            <input type="number" value="${pl.net_coins || 0}" onchange="setVsPlayerNetCoins(${p.id}, parseInt(this.value, 10) || 0)" class="w-12 bg-transparent text-xs font-mono text-center font-black ${(pl.net_coins || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} focus:outline-none">
+            <span class="text-[10px] text-amber-300">🪙</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="p-3.5 rounded-2xl bg-orange-950/25 border border-orange-500/40 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-black text-orange-200 uppercase">⚔️ Minijuego VS Adicional · Pozo Total: 🪙 ${pot}</div>
+          <div class="text-[11px] text-slate-400">Elige el minijuego VS, la apuesta por jugador y el lugar en que quedó cada uno.</div>
+        </div>
+        <div class="flex items-center gap-1">
+          ${[5, 10, 15, 20, 30].map(s => `<button type="button" onclick="setVsStake(${s})" class="px-2 py-1 rounded-lg border text-[10px] font-mono font-bold ${vsEv.stake === s ? 'bg-orange-500/30 text-orange-100 border-orange-400' : 'bg-slate-900 text-slate-400 border-slate-700'}">${s}🪙</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-1.5">
+          <input type="text" value="${(boardVsSearchQuery || '').replace(/"/g, '&quot;')}" oninput="boardVsSearchQuery = this.value; renderBoardCaptureTurn();" placeholder="🔍 Buscar minijuego VS..." class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-400">
+          <button type="button" onclick="pickRandomVsMinigame()" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[11px] font-bold">🎲 Azar</button>
+        </div>
+        ${vsEv.minigame_name ? `<div class="px-2.5 py-1 rounded-lg bg-orange-500/20 border border-orange-400/40 text-xs font-black text-orange-100">⚔️ Minijuego VS: ${vsEv.minigame_name}</div>` : ''}
+        <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+          ${filtered.map(n => `<button type="button" onclick="selectVsMinigame('${n.replace(/'/g, "\\'")}')" class="px-2 py-0.5 rounded-lg border text-[11px] transition ${vsEv.minigame_name === n ? 'bg-orange-600 text-white border-orange-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-orange-400'}">${n}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="text-[10px] font-bold uppercase text-orange-300 om-mono">🏆 Posiciones y Resultado Neto de Monedas</div>
+        ${playersRows}
+      </div>
+    </div>
+  `;
+}
+
+function setVsStake(stake) {
+  const { ev, player } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !player) return;
+  const vsEv = _ensureVsEvent(ev);
+  vsEv.stake = stake;
+  _recalcVsPayouts(vsEv, player.id);
+  renderBoardCaptureTurn();
+}
+
+function selectVsMinigame(name) {
+  const { ev } = _getActiveBoardPlayerAndEvent();
+  if (!ev) return;
+  const vsEv = _ensureVsEvent(ev);
+  vsEv.minigame_name = name;
+  boardVsSearchQuery = '';
+  renderBoardCaptureTurn();
+}
+
+function pickRandomVsMinigame() {
+  const catalog = [...getMinigamesForCurrentGame('Batalla'), ...getMinigamesForCurrentGame('Duelo')];
+  if (catalog.length === 0) return;
+  selectVsMinigame(catalog[Math.floor(Math.random() * catalog.length)]);
+}
+
+function setVsPlayerPlace(pid, place) {
+  const { ev, player } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !player) return;
+  const vsEv = _ensureVsEvent(ev);
+  const row = vsEv.placements.find(p => p.player_id === pid);
+  if (row) row.place = place;
+  _recalcVsPayouts(vsEv, player.id);
+  renderBoardCaptureTurn();
+}
+
+function setVsPlayerNetCoins(pid, netCoins) {
+  const { ev, player } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !player) return;
+  const vsEv = _ensureVsEvent(ev);
+  const row = vsEv.placements.find(p => p.player_id === pid);
+  if (row) row.net_coins = netCoins;
+  _applyVsEventToStages(vsEv, player.id);
+  renderBoardLiveStandings();
+}
+
+// --- BOWSER SPACE INTERACTIVE ROULETTE + AUTO STATE EVALUATION + BOWSER MINIGAME ---
+function _ensureBowserEvent(ev) {
+  if (!ev.turn_stages.bowser_event) {
+    ev.turn_stages.bowser_event = {
+      type: '',
+      label: '',
+      minigame_name: '',
+      penalty_type: 'coins_15', // coins_10, coins_15, coins_20, half_coins, star_1
+      losers: [],
+      summary: '',
+    };
+  }
+  return ev.turn_stages.bowser_event;
+}
+
+function _getPreBowserSnapshotTotals(activeEv) {
+  // Compute current totals EXCLUDING the active event's space deltas/extra deltas so Bowser evaluates exact pre-event state!
+  const savedCoins = activeEv.turn_stages.space_coins_delta;
+  const savedStars = activeEv.turn_stages.space_stars_delta;
+  const savedExtra = activeEv.turn_stages.extra_player_deltas;
+  activeEv.turn_stages.space_coins_delta = 0;
+  activeEv.turn_stages.space_stars_delta = 0;
+  activeEv.turn_stages.extra_player_deltas = [];
+  syncBoardEventFromStages(activeEv);
+  const snap = recomputeBoardRunningTotals(null);
+  activeEv.turn_stages.space_coins_delta = savedCoins;
+  activeEv.turn_stages.space_stars_delta = savedStars;
+  activeEv.turn_stages.extra_player_deltas = savedExtra;
+  syncBoardEventFromStages(activeEv);
+  return snap;
+}
+
+function _renderBowserSpacePanelHtml(ev) {
+  const { player } = _getActiveBoardPlayerAndEvent();
+  if (!player) return '';
+  const bw = _ensureBowserEvent(ev);
+  const snap = _getPreBowserSnapshotTotals(ev);
+  const mySnap = snap[player.id] || { stars: 0, coins: 0 };
+  const isJamboree = (boardCaptureState.game?.id || '').includes('jamboree');
+  const bwGames = isJamboree ? BOWSER_MINIGAMES.jamboree : BOWSER_MINIGAMES.superstars;
+
+  const events = [
+    { id: 'lose_coins_10', label: '🪙 Pierde 10🪙' },
+    { id: 'lose_coins_20', label: '🪙 Pierde 20🪙' },
+    { id: 'half_coins', label: `✂️ Mitad Monedas (-${Math.floor(mySnap.coins / 2)}🪙)` },
+    { id: 'lose_star', label: mySnap.stars > 0 ? '⭐ Pierde 1 Estrella' : '⭐ Quitar Estrella (Tiene 0⭐!)' },
+    { id: 'revolution', label: '⚖️ Revolución de Bowser' },
+    { id: 'everyone_loses', label: '💥 Todos pierden 10🪙' },
+    { id: 'charity', label: '🎁 Caridad de Bowser (+10🪙)' },
+    { id: 'bowser_minigame', label: '🔥 Minijuego de Bowser' },
+  ];
+
+  const eventBtns = events.map(e => `
+    <button type="button" onclick="applyBowserEventType('${e.id}')" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${bw.type === e.id ? 'bg-red-600/35 text-red-100 border-red-400 shadow' : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-red-400'}">${e.label}</button>
+  `).join('');
+
+  let bwMinigameHtml = '';
+  if (bw.type === 'bowser_minigame') {
+    const losersSet = new Set(bw.losers || []);
+    const penBtns = [
+      { id: 'coins_10', label: '-10🪙' },
+      { id: 'coins_15', label: '-15🪙' },
+      { id: 'coins_20', label: '-20🪙' },
+      { id: 'half_coins', label: 'Mitad 🪙' },
+      { id: 'star_1', label: '-1⭐' },
+    ].map(pb => `<button type="button" onclick="setBowserMinigamePenalty('${pb.id}')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold ${bw.penalty_type === pb.id ? 'bg-red-600 text-white border-red-400' : 'bg-slate-950 text-slate-300 border-slate-700'}">${pb.label}</button>`).join('');
+
+    bwMinigameHtml = `
+      <div class="p-3 rounded-xl bg-slate-950/80 border border-red-500/35 space-y-2.5">
+        <div class="text-[11px] font-black text-red-300 uppercase">🔥 Elige el Minijuego de Bowser, la penalización y quién(es) perdieron:</div>
+        <div class="flex flex-wrap gap-1.5">
+          ${bwGames.map(n => `<button type="button" onclick="selectBowserMinigame('${n.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg border text-[11px] transition ${bw.minigame_name === n ? 'bg-red-600 text-white border-red-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-red-400'}">${n}</button>`).join('')}
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] uppercase font-bold text-slate-400">Castigo por perder:</span>
+          ${penBtns}
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          ${boardCaptureState.players.map(p => {
+            const lost = losersSet.has(p.id);
+            const cName = boardCaptureState.playerMetrics[p.id]?.character || '';
+            return `<button type="button" onclick="toggleBowserMinigameLoser(${p.id})" class="p-2 rounded-xl border flex items-center gap-2 transition ${lost ? 'bg-rose-600/30 border-rose-400 text-white' : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-rose-400'}">
+              ${getBoardCharacterPortraitHtml(cName, 'w-8 h-8', p.color_hex)}
+              <div class="text-left min-w-0">
+                <div class="text-[11px] font-bold truncate">${p.nickname || p.name}</div>
+                <div class="text-[10px] ${lost ? 'text-rose-300 font-bold' : 'text-emerald-400'}">${lost ? '💀 Perdió' : '✓ Salvado'}</div>
+              </div>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="p-3.5 rounded-2xl bg-red-950/30 border border-red-500/45 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-black text-red-200 uppercase">🐢 Ruleta de Bowser · Evaluación Automática</div>
+          <div class="text-[11px] text-slate-300">Estado actual de ${player.nickname || player.name}: <strong class="text-yellow-300">⭐${mySnap.stars}</strong> · <strong class="text-amber-200">🪙${mySnap.coins}</strong></div>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-1.5">${eventBtns}</div>
+      ${bw.summary ? `<div class="p-2 rounded-xl bg-slate-950/80 border border-red-500/30 text-xs text-red-100 font-semibold">⚡ ${bw.summary}</div>` : ''}
+      ${bwMinigameHtml}
+    </div>
+  `;
+}
+
+function applyBowserEventType(typeId) {
+  const { ev, player } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !player) return;
+  const bw = _ensureBowserEvent(ev);
+  const snap = _getPreBowserSnapshotTotals(ev);
+  const mySnap = snap[player.id] || { stars: 0, coins: 0 };
+
+  bw.type = typeId;
+  ev.turn_stages.space_coins_delta = 0;
+  ev.turn_stages.space_stars_delta = 0;
+  ev.turn_stages.extra_player_deltas = [];
+
+  if (typeId === 'lose_coins_10') {
+    const loss = Math.min(mySnap.coins, 10);
+    ev.turn_stages.space_coins_delta = -loss;
+    bw.label = `Bowser: -${loss}🪙`;
+    bw.summary = `Bowser quita ${loss} monedas a ${player.nickname || player.name}.`;
+  } else if (typeId === 'lose_coins_20') {
+    const loss = Math.min(mySnap.coins, 20);
+    ev.turn_stages.space_coins_delta = -loss;
+    bw.label = `Bowser: -${loss}🪙`;
+    bw.summary = `Bowser quita ${loss} monedas a ${player.nickname || player.name}.`;
+  } else if (typeId === 'half_coins') {
+    const loss = Math.floor(mySnap.coins / 2);
+    ev.turn_stages.space_coins_delta = -loss;
+    bw.label = `Bowser: Mitad (-${loss}🪙)`;
+    bw.summary = `Bowser quita la mitad de monedas (-${loss}🪙 de ${mySnap.coins}🪙).`;
+  } else if (typeId === 'lose_star') {
+    if (mySnap.stars > 0) {
+      ev.turn_stages.space_stars_delta = -1;
+      bw.label = 'Bowser: -1⭐';
+      bw.summary = `${player.nickname || player.name} tenía ${mySnap.stars}⭐ → pierde 1 Estrella (-1⭐).`;
+    } else {
+      ev.turn_stages.space_coins_delta = 10;
+      bw.label = 'Bowser: 0⭐ (Caridad +10🪙)';
+      bw.summary = `${player.nickname || player.name} tiene 0⭐ → no pierde estrella y Bowser le da +10🪙 (ajustable abajo).`;
+    }
+  } else if (typeId === 'revolution') {
+    const allCoins = boardCaptureState.players.reduce((acc, p) => acc + (snap[p.id]?.coins || 0), 0);
+    const share = Math.floor(allCoins / Math.max(1, boardCaptureState.players.length));
+    const extra = [];
+    boardCaptureState.players.forEach(p => {
+      const cur = snap[p.id]?.coins || 0;
+      const diff = share - cur;
+      if (p.id === player.id) ev.turn_stages.space_coins_delta = diff;
+      else extra.push({ player_id: p.id, coins_delta: diff, stars_delta: 0 });
+    });
+    ev.turn_stages.extra_player_deltas = extra;
+    bw.label = `Revolución de Bowser (${share}🪙 c/u)`;
+    bw.summary = `Revolución de Bowser: Pozo total ${allCoins}🪙 dividido en partes iguales → todos quedan con ${share}🪙.`;
+  } else if (typeId === 'everyone_loses') {
+    const extra = [];
+    boardCaptureState.players.forEach(p => {
+      const loss = Math.min(snap[p.id]?.coins || 0, 10);
+      if (p.id === player.id) ev.turn_stages.space_coins_delta = -loss;
+      else extra.push({ player_id: p.id, coins_delta: -loss, stars_delta: 0 });
+    });
+    ev.turn_stages.extra_player_deltas = extra;
+    bw.label = 'Bowser: Todos -10🪙';
+    bw.summary = `Todos los jugadores pierden 10 monedas automáticamente.`;
+  } else if (typeId === 'charity') {
+    ev.turn_stages.space_coins_delta = 10;
+    bw.label = 'Caridad de Bowser (+10🪙)';
+    bw.summary = `Bowser regala +10🪙 a ${player.nickname || player.name}.`;
+  } else if (typeId === 'bowser_minigame') {
+    bw.label = bw.minigame_name ? `Bowser MG: ${bw.minigame_name}` : 'Minijuego de Bowser';
+    _applyBowserMinigamePenalties(ev, player.id, bw, snap);
+  }
+
+  syncBoardEventFromStages(ev);
+  renderBoardCaptureTurn();
+}
+
+function _applyBowserMinigamePenalties(ev, activePid, bw, snap) {
+  const losers = new Set(bw.losers || []);
+  const extra = [];
+  let myCoins = 0;
+  let myStars = 0;
+
+  boardCaptureState.players.forEach(p => {
+    if (!losers.has(p.id)) return;
+    const pSnap = snap[p.id] || { coins: 0, stars: 0 };
+    let cDelta = 0;
+    let sDelta = 0;
+    if (bw.penalty_type === 'coins_10') cDelta = -Math.min(pSnap.coins, 10);
+    else if (bw.penalty_type === 'coins_15') cDelta = -Math.min(pSnap.coins, 15);
+    else if (bw.penalty_type === 'coins_20') cDelta = -Math.min(pSnap.coins, 20);
+    else if (bw.penalty_type === 'half_coins') cDelta = -Math.floor(pSnap.coins / 2);
+    else if (bw.penalty_type === 'star_1') sDelta = pSnap.stars > 0 ? -1 : 0;
+
+    if (p.id === activePid) {
+      myCoins = cDelta;
+      myStars = sDelta;
+    } else {
+      extra.push({ player_id: p.id, coins_delta: cDelta, stars_delta: sDelta });
+    }
+  });
+
+  ev.turn_stages.space_coins_delta = myCoins;
+  ev.turn_stages.space_stars_delta = myStars;
+  ev.turn_stages.extra_player_deltas = extra;
+  bw.label = bw.minigame_name ? `Bowser MG: ${bw.minigame_name}` : 'Minijuego de Bowser';
+  bw.summary = losers.size > 0
+    ? `Minijuego de Bowser${bw.minigame_name ? ` (${bw.minigame_name})` : ''}: ${losers.size} perdedor(es) penalizados automáticamente.`
+    : `Selecciona quién(es) perdieron el Minijuego de Bowser para aplicar el castigo.`;
+}
+
+function selectBowserMinigame(name) {
+  const { ev, player } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !player) return;
+  const bw = _ensureBowserEvent(ev);
+  bw.minigame_name = name;
+  const snap = _getPreBowserSnapshotTotals(ev);
+  _applyBowserMinigamePenalties(ev, player.id, bw, snap);
+  syncBoardEventFromStages(ev);
+  renderBoardCaptureTurn();
+}
+
+function setBowserMinigamePenalty(penType) {
+  const { ev, player } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !player) return;
+  const bw = _ensureBowserEvent(ev);
+  bw.penalty_type = penType;
+  const snap = _getPreBowserSnapshotTotals(ev);
+  _applyBowserMinigamePenalties(ev, player.id, bw, snap);
+  syncBoardEventFromStages(ev);
+  renderBoardCaptureTurn();
+}
+
+function toggleBowserMinigameLoser(pid) {
+  const { ev, player } = _getActiveBoardPlayerAndEvent();
+  if (!ev || !player) return;
+  const bw = _ensureBowserEvent(ev);
+  const set = new Set(bw.losers || []);
+  if (set.has(pid)) set.delete(pid);
+  else set.add(pid);
+  bw.losers = Array.from(set);
+  const snap = _getPreBowserSnapshotTotals(ev);
+  _applyBowserMinigamePenalties(ev, player.id, bw, snap);
+  syncBoardEventFromStages(ev);
+  renderBoardCaptureTurn();
+}
+
 // --- END-OF-TURN MINIGAME STAGE ---
 function _renderBoardMinigameStageHtml(turn) {
   const winnersSet = new Set(turn.minigame_winners || []);
+  const mgType = turn.minigame_type || 'FFA';
+  const catalog = getMinigamesForCurrentGame(mgType);
+  const playedInMatch = new Set(
+    (boardCaptureState.turns || [])
+      .filter(t => t.turn_number !== turn.turn_number && t.minigame_name)
+      .map(t => t.minigame_name)
+  );
+
+  const qNorm = _normalizeTextForSearch(boardMinigameSearchQuery);
+  const filteredGames = qNorm
+    ? catalog.filter(name => _normalizeTextForSearch(name).includes(qNorm))
+    : catalog;
+
+  const typeTabs = [
+    { id: 'FFA', label: '👥 FFA' },
+    { id: '2v2', label: '🤝 2v2' },
+    { id: '1v3', label: '⚔️ 1v3' },
+    { id: 'Duelo', label: '🥊 Duelo' },
+    { id: 'Batalla', label: '🔥 Batalla' },
+    { id: 'Jefe', label: '👑 Jefe/Aliado' },
+    { id: 'Ninguno', label: '🚫 Ninguno' },
+  ].map(tb => `<button type="button" onclick="setBoardMinigameType('${tb.id}')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${mgType === tb.id ? 'bg-indigo-600 text-white border-indigo-400 shadow' : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'}">${tb.label}</button>`).join('');
+
+  const mgChipsHtml = mgType === 'Ninguno'
+    ? ''
+    : `
+      <div class="space-y-2 p-3 rounded-xl bg-slate-950/70 border border-slate-800">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 flex-1 min-w-[200px]">
+            <input type="text" id="board-mg-search-input" value="${(boardMinigameSearchQuery || '').replace(/"/g, '&quot;')}" oninput="onBoardMinigameSearchInput(this.value)" placeholder="🔍 Buscar minijuego ${mgType} o escribir uno..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none">
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="pickRandomBoardMinigame()" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-bold transition" title="Elegir minijuego al azar (evita repetidos)">🎲 Al Azar</button>
+            ${turn.minigame_name ? `<button type="button" onclick="selectBoardMinigame('')" class="px-2 py-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white text-[11px]">✕</button>` : ''}
+          </div>
+        </div>
+
+        ${turn.minigame_name ? `
+          <div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/50 text-xs">
+            <span class="text-indigo-100 font-black">🕹️ Elegido: ${turn.minigame_name}</span>
+            <span class="text-[10px] text-indigo-300 om-mono">${mgType}</span>
+          </div>
+        ` : ''}
+
+        <div id="board-mg-catalog-chips" class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
+          ${filteredGames.length > 0 ? filteredGames.map(name => {
+            const selected = turn.minigame_name === name;
+            const alreadyPlayed = playedInMatch.has(name);
+            const cls = selected
+              ? 'bg-indigo-600 text-white border-indigo-400 font-black shadow'
+              : alreadyPlayed
+                ? 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+                : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-indigo-400';
+            return `<button type="button" onclick="selectBoardMinigame('${name.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg border text-[11px] transition ${cls}">${name}${alreadyPlayed ? ' ✓' : ''}</button>`;
+          }).join('') : `
+            <div class="w-full flex items-center justify-between gap-2 text-xs text-slate-400 py-1">
+              <span>No encontrado en catálogo.</span>
+              ${boardMinigameSearchQuery.trim() ? `<button type="button" onclick="selectBoardMinigame('${boardMinigameSearchQuery.trim().replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">Usar "${boardMinigameSearchQuery.trim()}"</button>` : ''}
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+
   const mgPlayersHtml = boardCaptureState.players.map(p => {
     const won = winnersSet.has(p.id);
     const charName = boardCaptureState.playerMetrics[p.id]?.character || '';
@@ -1575,35 +2194,109 @@ function _renderBoardMinigameStageHtml(turn) {
   }).join('');
 
   return `
-    <div class="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/40 space-y-3.5">
+    <div class="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/40 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div class="text-sm font-black text-indigo-200 flex items-center gap-2">
             <span>🕹️</span> Fin del Turno ${turn.turn_number} · Minijuego
           </div>
-          <div class="text-xs text-slate-400">Selecciona el tipo de minijuego y toca al ganador o ganadores para acreditar sus monedas.</div>
+          <div class="text-xs text-slate-400">Elige tipo, selecciona el minijuego y toca al ganador o ganadores.</div>
         </div>
-        <div class="flex items-center gap-2">
-          <select onchange="updateCurrentTurnMinigameField('minigame_type', this.value)" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white font-semibold">
-            ${['FFA', '2v2', '1v3', 'Duelo', 'Batalla', 'Jefe', 'Ninguno'].map(opt => `<option value="${opt}" ${(turn.minigame_type || 'FFA') === opt ? 'selected' : ''}>${opt}</option>`).join('')}
-          </select>
-          <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
-            <span class="text-xs text-amber-400 font-bold">🪙 +</span>
-            <input type="number" value="${turn.minigame_coins ?? 10}" min="0" max="100" onchange="updateCurrentTurnMinigameField('minigame_coins', parseInt(this.value, 10) || 0)" class="w-12 bg-transparent text-xs text-white font-mono text-center font-black focus:outline-none">
+        <div class="flex items-center gap-1.5">
+          ${[10, 20, 30].map(c => `<button type="button" onclick="updateCurrentTurnMinigameField('minigame_coins', ${c}); renderBoardCaptureTurn();" class="px-2 py-1 rounded-lg border text-[10px] font-mono font-bold ${(turn.minigame_coins ?? 10) === c ? 'bg-amber-500/25 text-amber-200 border-amber-400' : 'bg-slate-900 text-slate-400 border-slate-700'}">+${c}🪙</button>`).join('')}
+          <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1">
+            <span class="text-[10px] text-amber-400 font-bold">🪙</span>
+            <input type="number" value="${turn.minigame_coins ?? 10}" min="0" max="100" onchange="updateCurrentTurnMinigameField('minigame_coins', parseInt(this.value, 10) || 0); renderBoardCaptureTurn();" class="w-10 bg-transparent text-xs text-white font-mono text-center font-black focus:outline-none">
           </div>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <input type="text" value="${(turn.minigame_name || '').replace(/"/g, '&quot;')}" placeholder="Nombre del minijuego (opcional)..." oninput="updateCurrentTurnMinigameField('minigame_name', this.value)" class="bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none">
-        <input type="text" value="${(turn.notes || '').replace(/"/g, '&quot;')}" placeholder="Nota general del turno (opcional)..." oninput="updateCurrentTurnMinigameField('notes', this.value)" class="bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none">
-      </div>
+      <!-- Minigame Type Tabs -->
+      <div class="flex flex-wrap gap-1.5">${typeTabs}</div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        ${mgPlayersHtml}
-      </div>
+      <!-- Interactive Minigame Picker -->
+      ${mgChipsHtml}
+
+      <!-- Winner Selection -->
+      ${mgType !== 'Ninguno' ? `
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-300 om-mono">🏆 ¿Quién(es) ganó el minijuego?</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${mgPlayersHtml}</div>
+        </div>
+      ` : ''}
+
+      <input type="text" value="${(turn.notes || '').replace(/"/g, '&quot;')}" placeholder="Nota general del turno (opcional)..." oninput="updateCurrentTurnMinigameField('notes', this.value)" class="w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none">
     </div>
   `;
+}
+
+function setBoardMinigameType(newType) {
+  if (!boardCaptureState) return;
+  const turn = boardCaptureState.turns[boardCaptureState.currentTurnIdx];
+  turn.minigame_type = newType;
+  boardMinigameSearchQuery = '';
+  if (newType === 'Ninguno') {
+    turn.minigame_coins = 0;
+    turn.minigame_winners = [];
+    turn.minigame_name = '';
+  } else if ((turn.minigame_coins || 0) === 0) {
+    turn.minigame_coins = 10;
+  }
+  renderBoardCaptureTurn();
+}
+
+function onBoardMinigameSearchInput(val) {
+  boardMinigameSearchQuery = val;
+  const turn = boardCaptureState?.turns[boardCaptureState.currentTurnIdx];
+  const chipsEl = document.getElementById('board-mg-catalog-chips');
+  if (!turn || !chipsEl) return;
+  const mgType = turn.minigame_type || 'FFA';
+  const catalog = getMinigamesForCurrentGame(mgType);
+  const playedInMatch = new Set(
+    (boardCaptureState.turns || [])
+      .filter(t => t.turn_number !== turn.turn_number && t.minigame_name)
+      .map(t => t.minigame_name)
+  );
+  const qNorm = _normalizeTextForSearch(val);
+  const filteredGames = qNorm ? catalog.filter(n => _normalizeTextForSearch(n).includes(qNorm)) : catalog;
+
+  chipsEl.innerHTML = filteredGames.length > 0
+    ? filteredGames.map(name => {
+        const selected = turn.minigame_name === name;
+        const alreadyPlayed = playedInMatch.has(name);
+        const cls = selected
+          ? 'bg-indigo-600 text-white border-indigo-400 font-black shadow'
+          : alreadyPlayed
+            ? 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+            : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-indigo-400';
+        return `<button type="button" onclick="selectBoardMinigame('${name.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg border text-[11px] transition ${cls}">${name}${alreadyPlayed ? ' ✓' : ''}</button>`;
+      }).join('')
+    : `<div class="w-full flex items-center justify-between gap-2 text-xs text-slate-400 py-1">
+        <span>No encontrado en catálogo.</span>
+        ${val.trim() ? `<button type="button" onclick="selectBoardMinigame('${val.trim().replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px]">Usar "${val.trim()}"</button>` : ''}
+      </div>`;
+}
+
+function selectBoardMinigame(name) {
+  if (!boardCaptureState) return;
+  const turn = boardCaptureState.turns[boardCaptureState.currentTurnIdx];
+  turn.minigame_name = name;
+  boardMinigameSearchQuery = '';
+  renderBoardCaptureTurn();
+}
+
+function pickRandomBoardMinigame() {
+  if (!boardCaptureState) return;
+  const turn = boardCaptureState.turns[boardCaptureState.currentTurnIdx];
+  const catalog = getMinigamesForCurrentGame(turn.minigame_type || 'FFA');
+  const played = new Set((boardCaptureState.turns || []).map(t => t.minigame_name).filter(Boolean));
+  const pool = catalog.filter(n => !played.has(n));
+  const effective = pool.length > 0 ? pool : catalog;
+  if (effective.length === 0) return;
+  const chosen = effective[Math.floor(Math.random() * effective.length)];
+  turn.minigame_name = chosen;
+  boardMinigameSearchQuery = '';
+  renderBoardCaptureTurn();
 }
 
 function _updateBoardFooterButtons() {
@@ -2351,6 +3044,8 @@ function openBoardMatchDetailModal(matchId) {
           const tags = [];
           if (ev.item_used) tags.push(`<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px]">⚡ ${ev.item_used}</span>`);
           if (st.item_effect && st.item_effect.label) tags.push(`<span class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 text-[10px]">✨ ${st.item_effect.label}</span>`);
+          if (st.vs_event && st.vs_event.minigame_name) tags.push(`<span class="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200 text-[10px] font-bold">⚔️ VS: ${st.vs_event.minigame_name}</span>`);
+          if (st.bowser_event && st.bowser_event.label) tags.push(`<span class="px-1.5 py-0.5 rounded bg-red-600/25 text-red-200 text-[10px] font-bold">🐢 ${st.bowser_event.label}</span>`);
           (st.mid_events || []).forEach(me => {
             if (me.label) tags.push(`<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 text-[10px]">${me.label}</span>`);
           });

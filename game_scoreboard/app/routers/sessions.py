@@ -126,6 +126,12 @@ def _sync_scores_from_turns(match_data: MatchCreate):
                         if tpid in running_coins and tpid != pid:
                             running_coins[tpid] = max(0, running_coins[tpid] + int(me.get("target_coins_delta") or 0))
                             running_stars[tpid] = max(0, running_stars[tpid] + int(me.get("target_stars_delta") or 0))
+                for ex in (stages.get("extra_player_deltas") or []):
+                    if isinstance(ex, dict) and ex.get("player_id"):
+                        tpid = int(ex["player_id"])
+                        if tpid in running_coins and tpid != pid:
+                            running_coins[tpid] = max(0, running_coins[tpid] + int(ex.get("coins_delta") or 0))
+                            running_stars[tpid] = max(0, running_stars[tpid] + int(ex.get("stars_delta") or 0))
 
             won_mg = bool(ev.minigame_won or (pid in winners_set))
             ev.minigame_won = won_mg
