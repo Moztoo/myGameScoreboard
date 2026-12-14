@@ -230,6 +230,7 @@ def init_db():
         jamboree_buddy INTEGER NOT NULL DEFAULT 0,
         minigame_won INTEGER NOT NULL DEFAULT 0,
         notes TEXT DEFAULT '',
+        turn_stages_json TEXT DEFAULT '{}',
         FOREIGN KEY (turn_id) REFERENCES match_turns(id) ON DELETE CASCADE,
         FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
         FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
@@ -283,6 +284,13 @@ def init_db():
     """)
     conn.commit()
 
+    # Migration: Ensure turn_stages_json column exists in match_turn_events
+    try:
+        cursor.execute("ALTER TABLE match_turn_events ADD COLUMN turn_stages_json TEXT DEFAULT '{}'")
+        conn.commit()
+    except Exception:
+        pass
+
     # Migration: Ensure game_mode column exists in games table
     try:
         cursor.execute("ALTER TABLE games ADD COLUMN game_mode TEXT NOT NULL DEFAULT 'standard'")
@@ -294,6 +302,16 @@ def init_db():
     try:
         cursor.execute("UPDATE games SET game_mode = 'racing' WHERE (id LIKE '%mario_kart%' OR lower(name) LIKE '%mario kart%') AND (game_mode IS NULL OR game_mode = 'standard')")
         cursor.execute("UPDATE games SET game_mode = 'board_turn' WHERE (id LIKE '%mario_party%' OR lower(name) LIKE '%mario party%') AND (game_mode IS NULL OR game_mode = 'standard')")
+        # Remove deprecated default games (FIFA / Halo) if unused, or deactivate if sessions exist
+        cursor.execute("""
+            DELETE FROM games
+            WHERE id IN ('ea_fc', 'halo_infinite')
+              AND id NOT IN (SELECT DISTINCT game_id FROM sessions)
+        """)
+        cursor.execute("""
+            UPDATE games SET is_active = 0
+            WHERE id IN ('ea_fc', 'halo_infinite')
+        """)
         conn.commit()
     except Exception:
         pass

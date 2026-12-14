@@ -111,6 +111,22 @@ def _sync_scores_from_turns(match_data: MatchCreate):
             running_stars[pid] = max(0, running_stars[pid] + int(ev.stars_delta or 0))
             running_coins[pid] = max(0, running_coins[pid] + int(ev.coins_delta or 0))
 
+            # Apply cross-player target deltas (e.g., Boo / Boo Bell stealing coins or stars from another player)
+            stages = ev.turn_stages or {}
+            if isinstance(stages, dict):
+                ie = stages.get("item_effect") or {}
+                if isinstance(ie, dict) and ie.get("target_player_id"):
+                    tpid = int(ie["target_player_id"])
+                    if tpid in running_coins and tpid != pid:
+                        running_coins[tpid] = max(0, running_coins[tpid] + int(ie.get("target_coins_delta") or 0))
+                        running_stars[tpid] = max(0, running_stars[tpid] + int(ie.get("target_stars_delta") or 0))
+                for me in (stages.get("mid_events") or []):
+                    if isinstance(me, dict) and me.get("target_player_id"):
+                        tpid = int(me["target_player_id"])
+                        if tpid in running_coins and tpid != pid:
+                            running_coins[tpid] = max(0, running_coins[tpid] + int(me.get("target_coins_delta") or 0))
+                            running_stars[tpid] = max(0, running_stars[tpid] + int(me.get("target_stars_delta") or 0))
+
             won_mg = bool(ev.minigame_won or (pid in winners_set))
             ev.minigame_won = won_mg
             if won_mg:
@@ -242,8 +258,9 @@ def _persist_match_turns(cursor, match_id: int, match_data: MatchCreate):
                 coins_total, stars_total,
                 item_used, item_gained, item_lost,
                 bought_star, stole_star, lost_star,
-                hidden_block, jamboree_buddy, minigame_won, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                hidden_block, jamboree_buddy, minigame_won, notes,
+                turn_stages_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 turn_id,
                 match_id,
@@ -265,6 +282,7 @@ def _persist_match_turns(cursor, match_id: int, match_data: MatchCreate):
                 1 if ev.jamboree_buddy else 0,
                 1 if ev.minigame_won else 0,
                 (ev.notes or "").strip(),
+                json.dumps(ev.turn_stages or {}),
             ))
 
 
@@ -484,6 +502,7 @@ def get_session(session_id: int):
                     "jamboree_buddy": bool(ev["jamboree_buddy"]),
                     "minigame_won": bool(ev["minigame_won"]),
                     "notes": ev["notes"] or "",
+                    "turn_stages": json.loads(ev["turn_stages_json"] or "{}") if "turn_stages_json" in ev.keys() else {},
                 })
             turns_list.append({
                 "id": t_id,

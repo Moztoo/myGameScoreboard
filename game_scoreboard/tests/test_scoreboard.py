@@ -551,8 +551,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.6.0"
-    assert "1.6.0" in cl_data["changelog"]
+    assert cl_data["version"] == "1.7.0"
+    assert "1.7.0" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -930,6 +930,8 @@ def test_mario_party_games_seeded_and_custom_board_game():
 
     assert "mario_party_superstars" in games
     assert "mario_party_jamboree" in games
+    assert "ea_fc" not in games
+    assert "halo_infinite" not in games
     assert games["mario_party_superstars"]["game_mode"] == "board_turn"
     assert games["mario_party_jamboree"]["game_mode"] == "board_turn"
     assert games["mario_kart_8"]["game_mode"] == "racing"
@@ -1115,3 +1117,124 @@ def test_mario_party_turn_by_turn_match_and_leaderboard():
     assert ba["boards"][0]["leader"]["player_id"] == p2["id"]
     assert len(ba["space_distribution"]) >= 4
     assert any(it["item"] == "Doble Dado" for it in ba["top_items_used"])
+
+
+def test_mario_party_turn_stages_and_cross_player_steal():
+    """Verify 5-stage turn_stages_json persistence, custom turn_order, double dice, mid_events, and Boo Bell cross-player star steal."""
+    p1 = client.post("/api/players", json={"name": "Peach Fan", "nickname": "PF1", "color_hex": "#ec4899"}).json()
+    p2 = client.post("/api/players", json={"name": "Bowser Fan", "nickname": "BF2", "color_hex": "#f59e0b"}).json()
+
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_party_superstars",
+        "title": "Superstars Etapas Test",
+        "player_ids": [p1["id"], p2["id"]],
+    }).json()
+
+    # Custom turn order: p2 goes 1st, p1 goes 2nd
+    turns_payload = [
+        {
+            "turn_number": 1,
+            "minigame_type": "FFA",
+            "minigame_winners": [p1["id"]],
+            "minigame_coins": 10,
+            "events": [
+                {
+                    "player_id": p2["id"],
+                    "turn_order": 1,
+                    "dice_roll": 12,
+                    "space_type": "blue",
+                    "coins_delta": -10,  # +10 doubles - 3 bank - 20 star + 3 blue
+                    "stars_delta": 1,
+                    "item_used": "Doble Dado",
+                    "bought_star": True,
+                    "turn_stages": {
+                        "dice_mode": "double",
+                        "dice_rolls": [6, 6],
+                        "dice_bonus_coins": 10,
+                        "mid_events": [
+                            {"type": "bank_pay", "label": "Pagó al Banco", "coins_delta": -3, "stars_delta": 0},
+                            {"type": "bought_star", "label": "Compró Estrella", "coins_delta": -20, "stars_delta": 1},
+                        ],
+                        "space_coins_delta": 3,
+                    },
+                },
+                {
+                    "player_id": p1["id"],
+                    "turn_order": 2,
+                    "dice_roll": 5,
+                    "space_type": "blue",
+                    "coins_delta": 3,
+                    "stars_delta": 0,
+                    "turn_stages": {"dice_mode": "normal", "dice_rolls": [5], "space_coins_delta": 3},
+                },
+            ],
+        },
+        {
+            "turn_number": 2,
+            "minigame_type": "FFA",
+            "minigame_winners": [],
+            "minigame_coins": 10,
+            "events": [
+                {
+                    "player_id": p2["id"],
+                    "turn_order": 1,
+                    "dice_roll": 4,
+                    "space_type": "red",
+                    "coins_delta": -3,
+                    "stars_delta": 0,
+                    "turn_stages": {"dice_mode": "normal", "dice_rolls": [4], "space_coins_delta": -3},
+                },
+                {
+                    "player_id": p1["id"],
+                    "turn_order": 2,
+                    "dice_roll": 7,
+                    "space_type": "blue",
+                    "coins_delta": -47,  # -50 Boo Bell star steal + 3 blue
+                    "stars_delta": 1,
+                    "item_used": "Campana de Boo",
+                    "stole_star": True,
+                    "turn_stages": {
+                        "item_effect": {
+                            "type": "boo_bell_star",
+                            "label": "Campana de Boo → Robó Estrella",
+                            "target_player_id": p2["id"],
+                            "coins_delta": -50,
+                            "stars_delta": 1,
+                            "target_coins_delta": 0,
+                            "target_stars_delta": -1,
+                        },
+                        "dice_mode": "normal",
+                        "dice_rolls": [7],
+                        "space_coins_delta": 3,
+                    },
+                },
+            ],
+        },
+    ]
+
+    res = client.post(f"/api/sessions/{sess['id']}/matches", json={
+        "match_type": "Tablero Mario Party",
+        "rule_values": {"tablero": "👻 Tierra del Terror", "turnos": "15 turnos", "turn_order": [p2["id"], p1["id"]]},
+        "is_practice": False,
+        "scores": [
+            {"player_id": p2["id"], "score": 0, "rank_position": 1, "metrics": {"character": "Wario"}},
+            {"player_id": p1["id"], "score": 0, "rank_position": 2, "metrics": {"character": "Peach"}},
+        ],
+        "turns": turns_payload,
+    })
+    assert res.status_code == 200
+    m = res.json()["matches"][0]
+    scores_by_pid = {sc["player_id"]: sc for sc in m["scores"]}
+
+    # p1 stole p2's only star on turn 2 -> p1 should have 1 star (rank 1), p2 should have 0 stars (rank 2)!
+    assert scores_by_pid[p1["id"]]["metrics"]["stars"] == 1
+    assert scores_by_pid[p1["id"]]["rank_position"] == 1
+    assert scores_by_pid[p2["id"]]["metrics"]["stars"] == 0
+    assert scores_by_pid[p2["id"]]["rank_position"] == 2
+
+    # Verify turn_stages round-tripped intact
+    t1_ev_p2 = m["turns"][0]["events"][0]
+    assert t1_ev_p2["player_id"] == p2["id"]
+    assert t1_ev_p2["turn_order"] == 1
+    assert t1_ev_p2["turn_stages"]["dice_rolls"] == [6, 6]
+    assert len(t1_ev_p2["turn_stages"]["mid_events"]) == 2

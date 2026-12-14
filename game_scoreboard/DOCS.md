@@ -7,7 +7,7 @@ Scoreboard nativo para torneos y partidas de videojuegos entre amigos. Diseñado
 ## 🌟 Características Principales
 
 1. **Catálogo de Juegos y Reglas Personalizadas**:
-   - Viene preconfigurado con **Mario Kart 8 Deluxe**, **Super Smash Bros. Ultimate**, **EA Sports FC / FIFA**, **Halo Infinite** y **Juegos de Mesa**.
+   - Viene preconfigurado con **Mario Kart 8 Deluxe**, **Mario Party Superstars**, **Super Mario Party Jamboree** y **Super Smash Bros. Ultimate**.
    - Para **Mario Kart 8 Deluxe**, incluye los selectores de reglas oficiales (Clase/Modo: 150cc, 200cc, Carrera Espejo; Equipos; Objetos; Nivel CPU; Vehículos CPU; Pistas; Carreras: 4 a 48).
    - Permite agregar nuevos juegos y definir sus sistemas de puntuación (puntos altos, orden de llegada o puntos bajos).
 2. **Roster de Jugadores con Fotos y Avatares**:

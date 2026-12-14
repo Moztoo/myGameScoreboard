@@ -2,6 +2,16 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.7.0] - 2026-12-14
+### 🎲 Captura Guiada en 5 Etapas (1 Personaje a la Vez), Orden Drag & Drop y Limpieza de Catálogo
+- **Orden de turno por Drag & Drop:** Al configurar una partida de Mario Party puedes arrastrar a los jugadores (o usar `↑`/`↓` y **🎲 Sortear Orden**) para definir exactamente quién tira 1º, 2º, 3º y 4º.
+- **Un solo personaje a la vez con retrato oficial:** La captura turno a turno se enfoca en el personaje activo con su retrato, marcador en vivo y detección automática de **☠️ Dado Maldito** heredado de un turno previo.
+- **Flujo secuencial en 5 etapas + Minijuego:** `1. Objeto usado` → `2. Efecto del objeto` (con atajos de Tubería Dorada, Campana de Boo con descuento automático al rival, Dado Maldito, Tienda) → `3. Dado dinámico` (Normal, Maldito 1–3, Champiñón +5, Doble Dado con bono de pares, Triple Dado, Personalizado) → `4. Eventos intermedios múltiples` (Banco, Tienda, Compra de Estrella, Boo, Bloque Oculto, Aliado Jamboree) → `5. Casilla final` (con toggle de últimos 5 turnos ±6🪙) → pantalla dedicada de **🕹️ Minijuego de Fin de Turno**.
+- **Persistencia estructurada (`turn_stages_json`) e Inspector mejorado:** El modal **📜 Turno a Turno** muestra retratos de personajes y el desglose completo por etapas.
+- **Limpieza de juegos precargados:** Se eliminaron **EA Sports FC / FIFA** y **Halo Infinite** del catálogo por defecto (con limpieza automática en bases existentes).
+
+---
+
 ## [1.6.0] - 2026-12-14
 ### ⭐ Mario Party Superstars, Super Mario Party Jamboree y Captura Turno a Turno
 - **Arquitectura multi-juego extensible (`game_mode`):** Los videojuegos ahora soportan motores `standard`, `racing` y `board_turn` desde el catálogo y el formulario de creación, con accesos directos a **🏆 Leaderboard** y **🚀 Nueva Sesión** en cada tarjeta.

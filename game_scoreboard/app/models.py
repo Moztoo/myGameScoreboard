@@ -138,6 +138,7 @@ class TurnPlayerEventInput(BaseModel):
     jamboree_buddy: bool = False
     minigame_won: bool = False
     notes: Optional[str] = ""
+    turn_stages: Dict[str, Any] = Field(default_factory=dict)
 
 
 class MatchTurnInput(BaseModel):
