@@ -2,6 +2,15 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.7.1] - 2026-12-14
+### 🎒 Mochila Automática de Objetos, Tiendas con Precios Oficiales y Turnos en 2 Toques
+- **Inventario en vivo por jugador (0–3 objetos):** El sistema rastrea automáticamente los objetos ganados, comprados, robados y consumidos. Si la mochila está vacía, el turno arranca directo en el Dado; si tiene objetos, Etapa 1 muestra solo los objetos que posee.
+- **Efectos contextuales según el objeto:** Etapa 2 muestra únicamente las acciones relevantes para el objeto usado (Tubería Dorada, Campana de Boo, Dado Maldito con retratos de rivales, Cofre Saqueador leyendo mochilas reales de los rivales, Boleto de Tienda / Bolsa).
+- **Tienda automática con costos oficiales:** Catálogos con precios reales diferenciados para **Mario Party Superstars** y **Super Mario Party Jamboree**; comprar un objeto en 1 clic descuenta monedas y lo guarda en la mochila.
+- **Cierre rápido en 2 toques:** Tras elegir el dado en Etapa 3, botones rápidos (`🔵 Azul · Fin →`, `🔴 Roja · Fin →`, `🟢 Suerte · Fin →`) completan turnos normales al instante.
+
+---
+
 ## [1.7.0] - 2026-12-14
 ### 🎲 Captura Guiada en 5 Etapas (1 Personaje a la Vez), Orden Drag & Drop y Limpieza de Catálogo
 - **Orden de turno por Drag & Drop:** Al configurar una partida de Mario Party puedes arrastrar a los jugadores (o usar `↑`/`↓` y **🎲 Sortear Orden**) para definir exactamente quién tira 1º, 2º, 3º y 4º.

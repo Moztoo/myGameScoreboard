@@ -47,6 +47,54 @@ const MARIO_PARTY_ITEMS_META = [
 const MARIO_PARTY_ITEMS = MARIO_PARTY_ITEMS_META.map(i => i.name);
 const MARIO_PARTY_ITEMS_MAP = Object.fromEntries(MARIO_PARTY_ITEMS_META.map(i => [i.name, i]));
 
+const SUPERSTARS_SHOP_CATALOG = [
+  { name: 'Dado Maldito', price: 3 },
+  { name: 'Champiñón', price: 5 },
+  { name: 'Llave Esqueleto', price: 5 },
+  { name: 'Bloque de Teletransporte', price: 7 },
+  { name: 'Silbato Chomp', price: 7 },
+  { name: 'Doble Dado', price: 10 },
+  { name: 'Cofre Saqueador', price: 10 },
+  { name: 'Guante de Duelo', price: 10 },
+  { name: 'Dado Personalizado', price: 12 },
+  { name: 'Triple Dado', price: 15 },
+  { name: 'Campana de Boo', price: 15 },
+  { name: 'Tubería Dorada', price: 25 },
+  { name: 'Bolsa de Objetos', price: 25 },
+];
+
+const JAMBOREE_SHOP_CATALOG = [
+  { name: 'Dado Maldito', price: 3 },
+  { name: 'Boleto de Tienda', price: 3 },
+  { name: 'Champiñón', price: 5 },
+  { name: 'Bloque de Teletransporte', price: 5 },
+  { name: 'Trampa de Monedas', price: 5 },
+  { name: 'Doble Dado', price: 7 },
+  { name: 'Silbato Chomp', price: 7 },
+  { name: 'Dado Personalizado', price: 10 },
+  { name: 'Cofre Saqueador', price: 10 },
+  { name: 'Guante de Duelo', price: 10 },
+  { name: 'Triple Dado', price: 12 },
+  { name: 'Campana de Boo', price: 15 },
+  { name: 'Espejo de Intercambio', price: 15 },
+  { name: 'Trampa de Estrellas', price: 15 },
+  { name: 'Bloque Turbodado', price: 15 },
+  { name: 'Boleto de Estrella', price: 20 },
+  { name: 'Tubería Dorada', price: 25 },
+];
+
+function getShopCatalogForCurrentGame() {
+  const gid = (boardCaptureState?.game?.id || '').toLowerCase();
+  const base = gid.includes('jamboree') ? JAMBOREE_SHOP_CATALOG : SUPERSTARS_SHOP_CATALOG;
+  return base.map(entry => ({
+    ...entry,
+    emoji: MARIO_PARTY_ITEMS_MAP[entry.name]?.emoji || '🎒',
+  }));
+}
+
+let boardShowAllItemsFallback = false;
+let boardShopDrawerOpen = false;
+
 const BOARD_CHARACTER_FALLBACKS = {
   'Goomba': { emoji: '🍄', bg: 'from-amber-700 to-amber-900' },
   'Monty Mole': { emoji: '🐹', bg: 'from-yellow-700 to-stone-800' },
@@ -747,10 +795,12 @@ function startBoardCaptureMode() {
     totalTurns: turns.length,
     currentTurnIdx: 0,
     activeSlot: 0,      // 0..(players.length-1) or 'minigame'
-    currentStage: 1,    // 1=Objeto, 2=Efecto, 3=Dado, 4=Eventos Intermedios, 5=Casilla
+    currentStage: 3,    // Turn 1 starts with empty backpack -> straight to Dice!
     turns,
     bonusStars,
   };
+  boardShowAllItemsFallback = false;
+  boardShopDrawerOpen = false;
 
   showMatchModalStep('board_capture');
 
@@ -766,6 +816,62 @@ function startBoardCaptureMode() {
   toggleBoardBonusStarsPanel(false);
   renderBoardBonusStarsList();
   renderBoardCaptureTurn();
+}
+
+function recomputeBoardInventories(upToTurnIdx = null, upToPlayerIdx = null) {
+  if (!boardCaptureState) return {};
+  const inv = {};
+  boardCaptureState.players.forEach(p => { inv[p.id] = []; });
+
+  const addItem = (pid, itemName) => {
+    if (!itemName || !inv[pid]) return;
+    if (inv[pid].length < 3) inv[pid].push(itemName);
+    else inv[pid][2] = itemName; // Replace 3rd slot if full
+  };
+  const removeItem = (pid, itemName) => {
+    if (!itemName || !inv[pid]) return;
+    const i = inv[pid].indexOf(itemName);
+    if (i >= 0) inv[pid].splice(i, 1);
+  };
+
+  const maxTurn = upToTurnIdx !== null ? upToTurnIdx : boardCaptureState.turns.length - 1;
+  for (let tIdx = 0; tIdx <= maxTurn && tIdx < boardCaptureState.turns.length; tIdx++) {
+    const t = boardCaptureState.turns[tIdx];
+    for (let pIdx = 0; pIdx < boardCaptureState.players.length; pIdx++) {
+      // Stop BEFORE the active player's current turn when computing pre-turn backpack
+      if (tIdx === maxTurn && upToPlayerIdx !== null && pIdx >= upToPlayerIdx) break;
+      const p = boardCaptureState.players[pIdx];
+      const ev = (t.events || []).find(e => e.player_id === p.id);
+      if (!ev) continue;
+
+      if (ev.item_used) removeItem(p.id, ev.item_used);
+
+      const st = ev.turn_stages || {};
+      const ie = st.item_effect || {};
+      if (ie.item_gained) addItem(p.id, ie.item_gained);
+      if (ie.item_lost) removeItem(p.id, ie.item_lost);
+      if (ie.target_player_id && ie.target_item_lost) {
+        removeItem(ie.target_player_id, ie.target_item_lost);
+      }
+
+      (st.mid_events || []).forEach(me => {
+        if (me.item_gained) addItem(p.id, me.item_gained);
+        if (me.item_lost) removeItem(p.id, me.item_lost);
+      });
+
+      if (st.space_item_gained) addItem(p.id, st.space_item_gained);
+      if (st.space_item_lost) removeItem(p.id, st.space_item_lost);
+
+      // Legacy fallback if no turn_stages
+      if (!st.item_effect && !(st.mid_events || []).length && !st.space_item_gained && ev.item_gained) {
+        addItem(p.id, ev.item_gained);
+      }
+      if (!st.space_item_lost && ev.item_lost) {
+        removeItem(p.id, ev.item_lost);
+      }
+    }
+  }
+  return inv;
 }
 
 function recomputeBoardRunningTotals(upToTurnIdx = null) {
@@ -957,6 +1063,8 @@ function _renderBoardSinglePlayerStageHtml() {
   const st = ev.turn_stages;
   const charName = boardCaptureState.playerMetrics[player.id]?.character || '';
   const totals = recomputeBoardRunningTotals(null)[player.id] || { stars: 0, coins: 10 };
+  const preTurnInventories = recomputeBoardInventories(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot);
+  const myBackpack = preTurnInventories[player.id] || [];
   const cursed = isPlayerCursedOnTurn(boardCaptureState.currentTurnIdx, player.id);
   const stage = boardCaptureState.currentStage;
   const isLast5Default = (boardCaptureState.totalTurns - turn.turn_number) < 5;
@@ -967,10 +1075,10 @@ function _renderBoardSinglePlayerStageHtml() {
   }
 
   const stageDefs = [
-    { num: 1, icon: '🎒', label: 'Objeto' },
+    { num: 1, icon: '🎒', label: `Objeto (${myBackpack.length})` },
     { num: 2, icon: '✨', label: 'Efecto' },
     { num: 3, icon: '🎲', label: 'Dado' },
-    { num: 4, icon: '🛤️', label: 'Eventos' },
+    { num: 4, icon: '🛤️', label: `Eventos${(st.mid_events || []).length ? ` (${st.mid_events.length})` : ''}` },
     { num: 5, icon: '🗺️', label: 'Casilla' },
   ];
 
@@ -988,15 +1096,19 @@ function _renderBoardSinglePlayerStageHtml() {
   }).join('');
 
   let stageBodyHtml = '';
-  if (stage === 1) stageBodyHtml = _renderStage1ItemUsedHtml(ev, cursed);
-  else if (stage === 2) stageBodyHtml = _renderStage2ItemEffectHtml(player, ev);
-  else if (stage === 3) stageBodyHtml = _renderStage3DiceRollHtml(ev, cursed);
-  else if (stage === 4) stageBodyHtml = _renderStage4MidEventsHtml(player, ev);
+  if (stage === 1) stageBodyHtml = _renderStage1ItemUsedHtml(ev, cursed, myBackpack);
+  else if (stage === 2) stageBodyHtml = _renderStage2ItemEffectHtml(player, ev, preTurnInventories, totals.coins);
+  else if (stage === 3) stageBodyHtml = _renderStage3DiceRollHtml(ev, cursed, isLast5Default);
+  else if (stage === 4) stageBodyHtml = _renderStage4MidEventsHtml(player, ev, totals.coins);
   else stageBodyHtml = _renderStage5FinalSpaceHtml(ev, isLast5Default);
+
+  const backpackBadges = myBackpack.length > 0
+    ? myBackpack.map(it => `<span class="px-1.5 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[10px] text-slate-200">${MARIO_PARTY_ITEMS_MAP[it]?.emoji || '🎒'} ${it}</span>`).join('')
+    : `<span class="text-[10px] text-slate-500">Mochila vacía (0/3)</span>`;
 
   return `
     <!-- Hero Character Card -->
-    <div class="p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-950 to-indigo-950/30 border border-slate-800 space-y-3 shadow-lg">
+    <div class="p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-950 to-indigo-950/30 border border-slate-800 space-y-2.5 shadow-lg">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           ${getBoardCharacterPortraitHtml(charName, 'w-16 h-16', player.color_hex)}
@@ -1006,10 +1118,9 @@ function _renderBoardSinglePlayerStageHtml() {
               <h4 class="text-base sm:text-lg font-black text-white truncate">${player.nickname || player.name}</h4>
             </div>
             <div class="text-xs text-indigo-300 font-bold">${charName || 'Sin personaje'}</div>
-            <div class="flex flex-wrap items-center gap-1.5 mt-1">
-              ${cursed ? `<span class="px-2 py-0.5 rounded-full bg-purple-600/25 text-purple-200 border border-purple-400/50 text-[10px] font-black">☠️ Dado Maldito Activo (1–3)</span>` : ''}
-              ${ev.item_used ? `<span class="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 text-[10px] font-bold">⚡ Usó: ${ev.item_used}</span>` : ''}
-              ${ev.dice_roll > 0 ? `<span class="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40 text-[10px] font-bold om-mono">🎲 ${ev.dice_roll}</span>` : ''}
+            <div class="flex flex-wrap items-center gap-1 mt-1">
+              ${cursed ? `<span class="px-2 py-0.5 rounded-full bg-purple-600/25 text-purple-200 border border-purple-400/50 text-[10px] font-black">☠️ Dado Maldito (1–3)</span>` : ''}
+              ${backpackBadges}
             </div>
           </div>
         </div>
@@ -1022,7 +1133,7 @@ function _renderBoardSinglePlayerStageHtml() {
           </div>
           <div class="h-8 w-px bg-slate-800"></div>
           <div class="text-center">
-            <div class="text-[10px] text-slate-400 uppercase">Este Turno</div>
+            <div class="text-[10px] text-slate-400 uppercase">Turno</div>
             <div class="text-xs font-black ${ev.stars_delta >= 0 ? 'text-emerald-400' : 'text-rose-400'}">Δ⭐ ${ev.stars_delta >= 0 ? '+' : ''}${ev.stars_delta}</div>
             <div class="text-xs font-bold ${ev.coins_delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}">Δ🪙 ${ev.coins_delta >= 0 ? '+' : ''}${ev.coins_delta}</div>
           </div>
@@ -1042,109 +1153,195 @@ function _renderBoardSinglePlayerStageHtml() {
   `;
 }
 
-// --- STAGE 1: ITEM USED ---
-function _renderStage1ItemUsedHtml(ev, cursed) {
-  const diceItems = MARIO_PARTY_ITEMS_META.filter(i => i.cat === 'dice');
-  const boardItems = MARIO_PARTY_ITEMS_META.filter(i => i.cat === 'board');
+// --- STAGE 1: SMART BACKPACK ITEM SELECTOR ---
+function _renderStage1ItemUsedHtml(ev, cursed, myBackpack) {
+  const backpackCards = myBackpack.length > 0
+    ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        ${myBackpack.map(name => {
+          const it = MARIO_PARTY_ITEMS_MAP[name] || { name, emoji: '🎒' };
+          const active = ev.item_used === name;
+          return `<button type="button" onclick="boardSelectItemUsed('${name.replace(/'/g, "\\'")}')" class="p-3 rounded-xl border text-left transition flex items-center gap-2.5 ${active ? 'bg-indigo-600 text-white border-indigo-400 shadow-lg' : 'bg-slate-900 text-white border-slate-700 hover:border-indigo-400'}">
+            <span class="text-2xl">${it.emoji}</span>
+            <div class="min-w-0">
+              <div class="text-xs font-black truncate">${name}</div>
+              <div class="text-[10px] text-indigo-200 opacity-80">Tocar para usar</div>
+            </div>
+          </button>`;
+        }).join('')}
+      </div>`
+    : `<div class="p-3 rounded-xl bg-slate-900/60 border border-dashed border-slate-800 text-center text-xs text-slate-400">
+        🎒 Este jugador no tiene objetos en su mochila aún. Toca <strong>Tirar sin objeto</strong> para pasar directo al dado.
+      </div>`;
 
-  const renderChip = (it) => {
-    const active = ev.item_used === it.name;
-    return `<button type="button" onclick="boardSelectItemUsed('${it.name.replace(/'/g, "\\'")}')" class="px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition flex items-center gap-1.5 ${active ? 'bg-indigo-600 text-white border-indigo-400 shadow' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-indigo-500/50'}">
-      <span>${it.emoji}</span><span>${it.name}</span>
-    </button>`;
-  };
+  const fallbackHtml = boardShowAllItemsFallback
+    ? `<div class="pt-2 border-t border-slate-800 space-y-2">
+        <div class="text-[10px] font-bold uppercase text-slate-400 om-mono">Catálogo completo (si obtuvo un objeto antes sin anotarlo)</div>
+        <div class="flex flex-wrap gap-1.5">
+          ${MARIO_PARTY_ITEMS_META.map(it => `<button type="button" onclick="boardSelectItemUsed('${it.name.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg border text-[11px] font-semibold ${ev.item_used === it.name ? 'bg-indigo-600 text-white border-indigo-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-indigo-500/50'}">${it.emoji} ${it.name}</button>`).join('')}
+        </div>
+      </div>`
+    : '';
 
   return `
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 1 · ¿Usó algún objeto antes de tirar?</div>
-        <div class="text-[11px] text-slate-400">Elige el objeto o salta directo al dado si no usó ninguno.</div>
+        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 1 · Mochila del Jugador (${myBackpack.length}/3)</div>
+        <div class="text-[11px] text-slate-400">Solo mostramos los objetos que tiene en su inventario.</div>
       </div>
-      <button type="button" onclick="boardSelectItemUsed('')" class="px-4 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-xs font-black transition">
-        🚫 Sin Objeto → Ir al Dado →
+      <button type="button" onclick="boardSelectItemUsed('')" class="px-4 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-200 text-xs font-black shadow transition">
+        🎲 Tirar sin objeto →
       </button>
     </div>
 
-    ${cursed ? `<div class="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/40 text-xs text-purple-200">☠️ <strong>Dado Maldito activo</strong> de un turno anterior. Si no usa un objeto de dado que lo reemplace, su dado será de <strong>1 a 3</strong>.</div>` : ''}
+    ${cursed ? `<div class="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/40 text-xs text-purple-200">☠️ <strong>Dado Maldito activo</strong> de un turno anterior (1–3).</div>` : ''}
 
-    <div class="space-y-2">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400 om-mono">🎲 Objetos de Dado</div>
-      <div class="flex flex-wrap gap-1.5">${diceItems.map(renderChip).join('')}</div>
-    </div>
+    ${backpackCards}
 
-    <div class="space-y-2">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400 om-mono">🌟 Objetos de Tablero / Robo / Especiales</div>
-      <div class="flex flex-wrap gap-1.5">${boardItems.map(renderChip).join('')}</div>
+    <div class="flex justify-end">
+      <button type="button" onclick="boardShowAllItemsFallback = !boardShowAllItemsFallback; renderBoardCaptureTurn();" class="text-[11px] text-slate-400 hover:text-indigo-300 underline">
+        ${boardShowAllItemsFallback ? 'Ocultar catálogo completo' : '+ Usar otro objeto del catálogo'}
+      </button>
     </div>
+    ${fallbackHtml}
   `;
 }
 
-// --- STAGE 2: ITEM EFFECT (PRE-ROLL) ---
-function _renderStage2ItemEffectHtml(player, ev) {
+// --- STAGE 2: CONTEXTUAL ITEM EFFECT (BASED ON THE ITEM USED) ---
+function _renderStage2ItemEffectHtml(player, ev, preTurnInventories, playerCoins) {
   const ie = ev.turn_stages.item_effect;
+  const meta = MARIO_PARTY_ITEMS_MAP[ev.item_used] || {};
+  const kind = meta.effectKind || 'generic';
   const rivals = boardCaptureState.players.filter(p => p.id !== player.id);
-  const rivalOpts = `<option value="">— Selecciona rival (opcional) —</option>` + rivals.map(r => `<option value="${r.id}" ${Number(ie.target_player_id) === r.id ? 'selected' : ''}>${r.nickname || r.name} (${boardCaptureState.playerMetrics[r.id]?.character || ''})</option>`).join('');
-  const itemOpts = `<option value="">— Ninguno —</option>` + MARIO_PARTY_ITEMS.map(it => `<option value="${it}" ${ie.item_gained === it ? 'selected' : ''}>${it}</option>`).join('');
+  const totals = recomputeBoardRunningTotals(null);
 
-  return `
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 2 · Efecto de Objeto (${ev.item_used || 'Sin objeto'})</div>
-        <div class="text-[11px] text-slate-400">Registra lo que ocurrió antes de tirar el dado (compra con Tubería, robo con Campana, Dado Maldito a rival, Tienda, etc.).</div>
+  let contextualBody = '';
+
+  if (kind === 'golden_pipe') {
+    contextualBody = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button type="button" onclick="applyBoardItemEffectPreset('golden_pipe_star', true)" class="p-3.5 rounded-xl border text-left transition ${ie.type === 'golden_pipe_star' ? 'bg-yellow-500/25 border-yellow-400 text-yellow-100' : 'bg-slate-900 border-yellow-500/40 hover:bg-yellow-500/15 text-white'}">
+          <div class="text-sm font-black">⭐ Compró la Estrella (-20🪙, +1⭐)</div>
+          <div class="text-[11px] text-slate-300">Descuenta 20🪙, suma 1⭐ y pasa al Dado</div>
+        </button>
+        <button type="button" onclick="applyBoardItemEffectPreset('clear', true)" class="p-3.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-left text-slate-200">
+          <div class="text-sm font-bold">🌀 Solo teletransporte (no compró)</div>
+          <div class="text-[11px] text-slate-400">Continuar directo al Dado →</div>
+        </button>
       </div>
-      <button type="button" onclick="boardSelectStage(3)" class="px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-xs font-bold transition">
-        Ir al Dado →
-      </button>
-    </div>
-
-    <!-- Contextual Quick Presets -->
-    <div class="flex flex-wrap gap-1.5">
-      <button type="button" onclick="applyBoardItemEffectPreset('golden_pipe_star')" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${ie.type === 'golden_pipe_star' ? 'bg-yellow-500/25 text-yellow-200 border-yellow-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-yellow-500/50'}">🌟 Tubería → Compró Estrella (-20🪙, +1⭐)</button>
-      <button type="button" onclick="applyBoardItemEffectPreset('boo_bell_coins')" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${ie.type === 'boo_bell_coins' ? 'bg-purple-500/25 text-purple-200 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-purple-500/50'}">👻 Campana → Robó Monedas (+15🪙)</button>
-      <button type="button" onclick="applyBoardItemEffectPreset('boo_bell_star')" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${ie.type === 'boo_bell_star' ? 'bg-purple-500/25 text-purple-200 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-purple-500/50'}">👻 Campana → Robó Estrella (-50🪙, +1⭐)</button>
-      <button type="button" onclick="applyBoardItemEffectPreset('curse_target')" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${ie.type === 'curse_target' ? 'bg-rose-500/25 text-rose-200 border-rose-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-rose-500/50'}">☠️ Lanzó Dado Maldito a Rival</button>
-      <button type="button" onclick="applyBoardItemEffectPreset('clear')" class="px-2.5 py-1.5 rounded-xl border border-slate-800 bg-slate-900 text-slate-400 hover:text-white text-xs">Limpiar efecto</button>
-    </div>
-
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-      <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
-        <div class="text-[10px] font-bold uppercase text-amber-300 om-mono">Efecto sobre ${player.nickname || player.name}</div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">Δ Monedas 🪙</label>
-            <input type="number" value="${ie.coins_delta || 0}" onchange="updateBoardItemEffectField('coins_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-amber-200 font-bold">
+    `;
+  } else if (kind === 'curse_target') {
+    contextualBody = `
+      <div class="space-y-2">
+        <div class="text-xs font-bold text-purple-200">☠️ ¿A quién le lanzó el Dado Maldito? (Su próximo dado será 1–3)</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${boardCaptureState.players.map(target => {
+            const selected = Number(ie.target_player_id) === target.id && ie.type === 'curse_target';
+            const cName = boardCaptureState.playerMetrics[target.id]?.character || '';
+            return `<button type="button" onclick="applyBoardCurseTarget(${target.id})" class="p-2.5 rounded-xl border flex flex-col items-center gap-1.5 transition ${selected ? 'bg-purple-600/30 border-purple-400 text-white' : 'bg-slate-900 border-slate-700 hover:border-purple-400 text-slate-200'}">
+              ${getBoardCharacterPortraitHtml(cName, 'w-10 h-10', target.color_hex)}
+              <span class="text-xs font-bold truncate">${target.nickname || target.name}${target.id === player.id ? ' (Sí mismo)' : ''}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  } else if (kind === 'boo_bell') {
+    contextualBody = `
+      <div class="space-y-2.5">
+        <div class="text-xs font-bold text-purple-200">🔔 Paso 1: Elige a qué rival le robó Boo</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          ${rivals.map(r => {
+            const sel = Number(ie.target_player_id) === r.id;
+            const rt = totals[r.id] || { stars: 0, coins: 0 };
+            const cName = boardCaptureState.playerMetrics[r.id]?.character || '';
+            return `<button type="button" onclick="updateBoardItemEffectField('target_player_id', ${r.id}, true)" class="p-2 rounded-xl border flex items-center gap-2 transition ${sel ? 'bg-purple-600/30 border-purple-400 text-white' : 'bg-slate-900 border-slate-700 hover:border-purple-400 text-slate-200'}">
+              ${getBoardCharacterPortraitHtml(cName, 'w-9 h-9', r.color_hex)}
+              <div class="text-left min-w-0">
+                <div class="text-xs font-bold truncate">${r.nickname || r.name}</div>
+                <div class="text-[10px] font-mono text-amber-200">⭐${rt.stars} · 🪙${rt.coins}</div>
+              </div>
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button type="button" onclick="applyBoardItemEffectPreset('boo_bell_coins', true)" class="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-left">
+            <div class="text-xs font-black text-amber-200">🪙 Robó Monedas (+15🪙 / Rival -15🪙)</div>
+            <div class="text-[10px] text-slate-400">Gratis · Aplica al rival y pasa al Dado</div>
+          </button>
+          <button type="button" onclick="applyBoardItemEffectPreset('boo_bell_star', true)" class="p-3 rounded-xl border border-yellow-500/40 bg-yellow-500/10 hover:bg-yellow-500/20 text-left">
+            <div class="text-xs font-black text-yellow-200">⭐ Robó Estrella (-50🪙, +1⭐ / Rival -1⭐)</div>
+            <div class="text-[10px] text-slate-400">Descuenta al rival y pasa al Dado</div>
+          </button>
+        </div>
+      </div>
+    `;
+  } else if (kind === 'plunder') {
+    const stealOptions = [];
+    rivals.forEach(r => {
+      (preTurnInventories[r.id] || []).forEach(itName => {
+        stealOptions.push({ rival: r, itemName: itName });
+      });
+    });
+    contextualBody = stealOptions.length > 0
+      ? `<div class="space-y-2">
+          <div class="text-xs font-bold text-indigo-200">🧰 Toca el objeto que robó con el Cofre Saqueador (se mueve de mochila automáticamente):</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            ${stealOptions.map(opt => `<button type="button" onclick="applyBoardPlunderSteal(${opt.rival.id}, '${opt.itemName.replace(/'/g, "\\'")}')" class="p-2.5 rounded-xl bg-slate-900 hover:bg-indigo-600/25 border border-slate-700 hover:border-indigo-400 flex items-center justify-between gap-2 text-xs text-white transition">
+              <span>${MARIO_PARTY_ITEMS_MAP[opt.itemName]?.emoji || '🎒'} <strong>${opt.itemName}</strong></span>
+              <span class="text-[10px] text-rose-300">de ${opt.rival.nickname || opt.rival.name}</span>
+            </button>`).join('')}
           </div>
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">Δ Estrellas ⭐</label>
-            <input type="number" value="${ie.stars_delta || 0}" onchange="updateBoardItemEffectField('stars_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-yellow-300 font-bold">
-          </div>
+        </div>`
+      : `<div class="p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-400">Ningún rival tiene objetos registrados en su mochila. Puedes elegir uno manualmente abajo o continuar al Dado.</div>`;
+  } else if (kind === 'shop_ticket') {
+    const shop = getShopCatalogForCurrentGame();
+    const isBag = ev.item_used === 'Bolsa de Objetos';
+    contextualBody = `
+      <div class="space-y-2">
+        <div class="text-xs font-bold text-emerald-200">${isBag ? '🎒 Toca el objeto obtenido de la Bolsa (gratis):' : `🛍️ Tienda Remota · Tienes 🪙 ${playerCoins} monedas:`}</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+          ${shop.map(it => {
+            const cost = isBag ? 0 : it.price;
+            const cantAfford = !isBag && playerCoins < cost;
+            return `<button type="button" onclick="applyBoardPreRollShopBuy('${it.name.replace(/'/g, "\\'")}', ${cost})" class="p-2 rounded-xl border text-left flex items-center justify-between gap-1 text-xs transition ${cantAfford ? 'bg-slate-950 border-slate-800 text-slate-500' : 'bg-slate-900 hover:bg-emerald-500/15 border-slate-700 hover:border-emerald-400 text-white'}">
+              <span class="truncate">${it.emoji} ${it.name}</span>
+              <span class="font-mono font-bold text-amber-300 text-[11px] flex-shrink-0">${cost > 0 ? `-${cost}🪙` : 'Gratis'}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  } else {
+    contextualBody = `
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">Δ Monedas 🪙</label>
+          <input type="number" value="${ie.coins_delta || 0}" onchange="updateBoardItemEffectField('coins_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-amber-200 font-bold">
         </div>
         <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">🎒 Objeto obtenido (Tienda / Bolsa / Robo)</label>
-          <select onchange="updateBoardItemEffectField('item_gained', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${itemOpts}</select>
+          <label class="block text-[10px] text-slate-400 mb-0.5">Δ Estrellas ⭐</label>
+          <input type="number" value="${ie.stars_delta || 0}" onchange="updateBoardItemEffectField('stars_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-yellow-300 font-bold">
         </div>
       </div>
+    `;
+  }
 
-      <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
-        <div class="text-[10px] font-bold uppercase text-purple-300 om-mono">Rival Afectado (Opcional: Robo / Maldición)</div>
-        <select onchange="updateBoardItemEffectField('target_player_id', this.value ? parseInt(this.value, 10) : null)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">${rivalOpts}</select>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">Rival Δ🪙</label>
-            <input type="number" value="${ie.target_coins_delta || 0}" onchange="updateBoardItemEffectField('target_coins_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-rose-300 font-bold">
-          </div>
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">Rival Δ⭐</label>
-            <input type="number" value="${ie.target_stars_delta || 0}" onchange="updateBoardItemEffectField('target_stars_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-rose-300 font-bold">
-          </div>
-        </div>
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 2 · Efecto de ${meta.emoji || '✨'} ${ev.item_used || 'Objeto'}</div>
+        <div class="text-[11px] text-slate-400">Opciones automáticas según el objeto elegido.</div>
       </div>
+      <button type="button" onclick="boardSelectStage(3)" class="px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-xs font-bold transition">
+        Saltar al Dado →
+      </button>
     </div>
+    ${contextualBody}
   `;
 }
 
-// --- STAGE 3: DYNAMIC DICE ROLL ---
-function _renderStage3DiceRollHtml(ev, cursed) {
+// --- STAGE 3: DYNAMIC DICE ROLL + 2-TAP QUICK FINISH ---
+function _renderStage3DiceRollHtml(ev, cursed, isLast5Default) {
   const st = ev.turn_stages;
   const mode = st.dice_mode || (cursed ? 'cursed' : 'normal');
   const diceCount = mode === 'triple' ? 3 : mode === 'double' ? 2 : 1;
@@ -1154,29 +1351,28 @@ function _renderStage3DiceRollHtml(ev, cursed) {
   if (st.dice_rolls.length > diceCount) st.dice_rolls = st.dice_rolls.slice(0, diceCount);
 
   const modeButtons = [
-    { id: 'normal', label: '🎲 Normal (1–10)' },
-    { id: 'cursed', label: '☠️ Maldito (1–3)' },
-    { id: 'mushroom', label: '🍄 Champiñón (+5)' },
-    { id: 'double', label: '🎲🎲 Doble Dado' },
-    { id: 'triple', label: '🎲×3 Triple Dado' },
-    { id: 'custom', label: '🎯 Personalizado' },
+    { id: 'normal', label: '🎲 1–10' },
+    { id: 'cursed', label: '☠️ 1–3' },
+    { id: 'mushroom', label: '🍄 +5' },
+    { id: 'double', label: '🎲🎲 ×2' },
+    { id: 'triple', label: '🎲×3' },
+    { id: 'custom', label: '🎯 Pers.' },
   ].map(mb => `<button type="button" onclick="setBoardDiceMode('${mb.id}')" class="px-2 py-1 rounded-lg border text-[11px] font-bold transition ${mode === mb.id ? 'bg-sky-500/25 text-sky-200 border-sky-400' : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'}">${mb.label}</button>`).join('');
 
   const diceRowsHtml = Array.from({ length: diceCount }, (_, dIdx) => {
     const val = st.dice_rolls[dIdx] || 0;
     const nums = Array.from({ length: maxDie }, (__, n) => n + 1).map(n => {
       const active = val === n;
-      return `<button type="button" onclick="setBoardIndividualDie(${dIdx}, ${n})" class="w-8 h-8 rounded-lg border text-xs font-black om-mono transition ${active ? (mode === 'cursed' ? 'bg-purple-600 text-white border-purple-400' : 'bg-indigo-600 text-white border-indigo-400 shadow') : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-indigo-500/60'}">${n}</button>`;
+      return `<button type="button" onclick="setBoardIndividualDie(${dIdx}, ${n})" class="w-9 h-9 rounded-xl border text-sm font-black om-mono transition ${active ? (mode === 'cursed' ? 'bg-purple-600 text-white border-purple-400 shadow' : 'bg-indigo-600 text-white border-indigo-400 shadow') : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-indigo-500/60'}">${n}</button>`;
     }).join('');
     return `
       <div class="space-y-1">
-        <div class="text-[10px] font-bold uppercase text-slate-400 om-mono">${diceCount > 1 ? `Dado #${dIdx + 1}` : 'Resultado del Dado'}</div>
+        ${diceCount > 1 ? `<div class="text-[10px] font-bold uppercase text-slate-400 om-mono">Dado #${dIdx + 1}</div>` : ''}
         <div class="flex flex-wrap gap-1.5">${nums}</div>
       </div>
     `;
   }).join('');
 
-  // Detect doubles / triples bonus
   let pairBonusHtml = '';
   if (diceCount === 2 && st.dice_rolls[0] > 0 && st.dice_rolls[0] === st.dice_rolls[1]) {
     const active = (st.dice_bonus_coins || 0) >= 10;
@@ -1187,91 +1383,101 @@ function _renderStage3DiceRollHtml(ev, cursed) {
     pairBonusHtml = `<button type="button" onclick="toggleBoardDiceBonusCoins(${bonusAmt})" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition ${active ? 'bg-amber-500/25 text-amber-200 border-amber-400' : 'bg-slate-900 text-amber-300 border-amber-500/40'}">🌟 ¡Triples! ${active ? `✓ +${bonusAmt}🪙 aplicado` : `Aplicar +${bonusAmt}🪙`}</button>`;
   }
 
+  const blueCoins = (st.last_five_turns || isLast5Default) ? 6 : 3;
+  const quickFinishBar = ev.dice_roll > 0 ? `
+    <div class="pt-2.5 border-t border-slate-800 space-y-1.5">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400 om-mono">⚡ Cierre Rápido (si no tuvo eventos en el camino):</div>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" onclick="boardQuickFinishSpace('blue')" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-xs font-black transition">🔵 Azul (+${blueCoins}🪙) · Fin →</button>
+        <button type="button" onclick="boardQuickFinishSpace('red')" class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200 text-xs font-black transition">🔴 Roja (-${blueCoins}🪙) · Fin →</button>
+        <button type="button" onclick="boardQuickFinishSpace('lucky')" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-xs font-bold transition">🟢 Suerte (+7🪙) · Fin →</button>
+        <button type="button" onclick="boardSelectStage(4)" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold transition">🛍️ Tuvo Tienda / Estrella / Eventos →</button>
+        <button type="button" onclick="boardSelectStage(5)" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition">🗺️ Otra Casilla →</button>
+      </div>
+    </div>
+  ` : '';
+
   return `
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 3 · Tirada de Dado</div>
-        <div class="text-[11px] text-slate-400">Se adapta al objeto usado o al Dado Maldito heredado.</div>
+        <div class="text-[11px] text-slate-400">Toca el número que salió; si fue turno normal puedes cerrar en 1 clic abajo.</div>
       </div>
-      <div class="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5">
-        <span class="text-[10px] uppercase text-slate-400 font-bold">Total Casillas:</span>
-        <input type="number" min="0" max="50" value="${ev.dice_roll}" onchange="setBoardManualDiceTotal(parseInt(this.value, 10) || 0)" class="w-12 bg-transparent text-center font-mono font-black text-sky-300 text-base focus:outline-none">
+      <div class="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-1">
+        <span class="text-[10px] uppercase text-slate-400 font-bold">Total:</span>
+        <input type="number" min="0" max="50" value="${ev.dice_roll}" onchange="setBoardManualDiceTotal(parseInt(this.value, 10) || 0)" class="w-11 bg-transparent text-center font-mono font-black text-sky-300 text-base focus:outline-none">
       </div>
     </div>
 
     <div class="flex flex-wrap gap-1">${modeButtons}</div>
-
-    <div class="space-y-2.5 pt-1">${diceRowsHtml}</div>
+    <div class="space-y-2 pt-0.5">${diceRowsHtml}</div>
 
     ${mode === 'mushroom' ? `
-      <div class="flex items-center gap-2 text-xs text-emerald-300 bg-emerald-950/30 border border-emerald-500/30 rounded-xl px-3 py-2">
-        <span>🍄 Bono de Champiñón:</span>
-        <input type="number" value="${st.dice_modifier || 5}" onchange="setBoardDiceModifier(parseInt(this.value, 10) || 0)" class="w-14 bg-slate-950 border border-emerald-500/40 rounded-lg px-2 py-0.5 text-center font-mono font-bold text-white">
-        <span class="text-[11px] text-slate-400">(+5 estándar en Superstars/Jamboree)</span>
+      <div class="flex items-center gap-2 text-xs text-emerald-300 bg-emerald-950/30 border border-emerald-500/30 rounded-xl px-3 py-1.5">
+        <span>🍄 Bono Champiñón: +</span>
+        <input type="number" value="${st.dice_modifier || 5}" onchange="setBoardDiceModifier(parseInt(this.value, 10) || 0)" class="w-12 bg-slate-950 border border-emerald-500/40 rounded-lg px-1 py-0.5 text-center font-mono font-bold text-white">
       </div>
     ` : ''}
 
-    ${pairBonusHtml ? `<div class="pt-1">${pairBonusHtml}</div>` : ''}
+    ${pairBonusHtml ? `<div>${pairBonusHtml}</div>` : ''}
+    ${quickFinishBar}
   `;
 }
 
-// --- STAGE 4: MULTIPLE INTERMEDIATE EVENTS ---
-function _renderStage4MidEventsHtml(player, ev) {
+// --- STAGE 4: MULTIPLE INTERMEDIATE EVENTS + AUTO SHOP WITH PRICES ---
+function _renderStage4MidEventsHtml(player, ev, playerCoins) {
   const mids = ev.turn_stages.mid_events || [];
   const isJamboree = (boardCaptureState.game?.id || '').includes('jamboree');
   const rivals = boardCaptureState.players.filter(p => p.id !== player.id);
+  const shopCatalog = getShopCatalogForCurrentGame();
 
   const quickButtons = [
-    { type: 'bought_star', label: '⭐ Compró Estrella (-20🪙, +1⭐)' },
-    { type: 'shop_buy', label: '🛍️ Compró en Tienda' },
-    { type: 'bank_pay', label: '🏦 Pagó al Banco (-3🪙)' },
-    { type: 'bank_win', label: '🏦 Cobró el Banco (+15🪙)' },
-    { type: 'boo_coins', label: '👻 Boo: Robó Monedas' },
-    { type: 'boo_star', label: '👻 Boo: Robó Estrella (-50🪙)' },
-    { type: 'hidden_block', label: '🧱 Bloque Oculto' },
-    ...(isJamboree ? [{ type: 'jamboree_buddy', label: '🤝 Aliado Jamboree' }] : []),
-    { type: 'lost_item', label: '💨 Perdió Objeto' },
-    { type: 'custom', label: '➕ Otro Evento' },
-  ].map(b => `<button type="button" onclick="addBoardMidEvent('${b.type}')" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600/20 border border-slate-700 hover:border-indigo-500/50 text-xs font-semibold text-slate-200 transition">${b.label}</button>`).join('');
+    { type: 'bought_star', label: '⭐ Compró Estrella (-20🪙, +1⭐)', fn: `addBoardMidEvent('bought_star')` },
+    { type: 'shop', label: `🛍️ Tienda (${boardShopDrawerOpen ? 'Ocultar' : 'Ver Precios'})`, fn: `boardShopDrawerOpen = !boardShopDrawerOpen; renderBoardCaptureTurn();` },
+    { type: 'bank_pay', label: '🏦 Banco (-3🪙)', fn: `addBoardMidEvent('bank_pay')` },
+    { type: 'bank_win', label: '🏦 Cobró Banco (+15🪙)', fn: `addBoardMidEvent('bank_win')` },
+    { type: 'boo_coins', label: '👻 Boo Monedas', fn: `addBoardMidEvent('boo_coins')` },
+    { type: 'boo_star', label: '👻 Boo Estrella (-50🪙)', fn: `addBoardMidEvent('boo_star')` },
+    { type: 'hidden_block', label: '🧱 Bloque Oculto', fn: `addBoardMidEvent('hidden_block')` },
+    ...(isJamboree ? [{ type: 'jamboree_buddy', label: '🤝 Aliado Jamboree', fn: `addBoardMidEvent('jamboree_buddy')` }] : []),
+    { type: 'custom', label: '➕ Otro', fn: `addBoardMidEvent('custom')` },
+  ].map(b => `<button type="button" onclick="${b.fn}" class="px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${b.type === 'shop' && boardShopDrawerOpen ? 'bg-pink-500/25 text-pink-200 border-pink-400' : 'bg-slate-900 hover:bg-indigo-600/20 border-slate-700 hover:border-indigo-500/50 text-slate-200'}">${b.label}</button>`).join('');
 
-  const itemOpts = (selected) => `<option value="">— Objeto —</option>` + MARIO_PARTY_ITEMS.map(it => `<option value="${it}" ${selected === it ? 'selected' : ''}>${it}</option>`).join('');
+  const shopDrawerHtml = boardShopDrawerOpen ? `
+    <div class="p-3 rounded-xl bg-pink-950/20 border border-pink-500/35 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-black text-pink-200 uppercase">🛍️ Tienda Automática (${isJamboree ? 'Jamboree' : 'Superstars'}) · Tienes 🪙 ${playerCoins}</span>
+        <span class="text-[10px] text-slate-400">1 clic descuenta monedas y guarda en mochila</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+        ${shopCatalog.map(it => {
+          const low = playerCoins < it.price;
+          return `<button type="button" onclick="buyItemFromBoardShop('${it.name.replace(/'/g, "\\'")}', ${it.price})" class="p-2 rounded-xl border text-left flex items-center justify-between gap-1 text-xs transition ${low ? 'bg-slate-950/80 border-slate-800 text-slate-500 hover:border-slate-600' : 'bg-slate-900 hover:bg-pink-500/15 border-slate-700 hover:border-pink-400 text-white'}">
+            <span class="truncate">${it.emoji} ${it.name}</span>
+            <span class="font-mono font-bold text-amber-300 text-[11px] flex-shrink-0">-${it.price}🪙</span>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>
+  ` : '';
+
   const rivalOpts = (selected) => `<option value="">— Rival —</option>` + rivals.map(r => `<option value="${r.id}" ${Number(selected) === r.id ? 'selected' : ''}>${r.nickname || r.name}</option>`).join('');
 
   const eventsListHtml = mids.length === 0
-    ? `<div class="p-3 rounded-xl bg-slate-900/50 border border-dashed border-slate-800 text-center text-xs text-slate-500">Sin eventos intermedios en este recorrido. Si no pasó nada antes de su casilla final, continúa directo a la Etapa 5.</div>`
+    ? `<div class="p-2.5 rounded-xl bg-slate-900/50 border border-dashed border-slate-800 text-center text-xs text-slate-500">Sin eventos en el camino. Toca un botón arriba o continúa a Casilla Final.</div>`
     : mids.map((me, mIdx) => `
-      <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <input type="text" value="${(me.label || '').replace(/"/g, '&quot;')}" oninput="updateBoardMidEvent(${mIdx}, 'label', this.value, false)" class="bg-transparent font-bold text-xs text-white focus:outline-none flex-1">
-          <button type="button" onclick="removeBoardMidEvent(${mIdx})" class="text-xs text-rose-400 hover:text-rose-300 px-1.5">✕ Quitar</button>
+      <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span class="font-bold text-white truncate">${me.label}</span>
+          ${me.item_gained ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">🎒 +${me.item_gained}</span>` : ''}
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-          <div>
-            <label class="block text-[10px] text-slate-400">Δ🪙 Jugador</label>
-            <input type="number" value="${me.coins_delta || 0}" onchange="updateBoardMidEvent(${mIdx}, 'coins_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 font-mono text-amber-200 font-bold">
-          </div>
-          <div>
-            <label class="block text-[10px] text-slate-400">Δ⭐ Jugador</label>
-            <input type="number" value="${me.stars_delta || 0}" onchange="updateBoardMidEvent(${mIdx}, 'stars_delta', parseInt(this.value, 10) || 0)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 font-mono text-yellow-300 font-bold">
-          </div>
-          ${(me.type === 'shop_buy' || me.type === 'custom') ? `
-            <div class="col-span-2">
-              <label class="block text-[10px] text-emerald-300">🎒 Objeto obtenido</label>
-              <select onchange="updateBoardMidEvent(${mIdx}, 'item_gained', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-white">${itemOpts(me.item_gained)}</select>
-            </div>
-          ` : ''}
-          ${(me.type === 'lost_item') ? `
-            <div class="col-span-2">
-              <label class="block text-[10px] text-rose-300">💨 Objeto perdido</label>
-              <select onchange="updateBoardMidEvent(${mIdx}, 'item_lost', this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-white">${itemOpts(me.item_lost)}</select>
-            </div>
-          ` : ''}
-          ${(me.type === 'boo_coins' || me.type === 'boo_star') ? `
-            <div class="col-span-2">
-              <label class="block text-[10px] text-purple-300">👻 Rival afectado</label>
-              <select onchange="updateBoardMidEvent(${mIdx}, 'target_player_id', this.value ? parseInt(this.value, 10) : null)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-white">${rivalOpts(me.target_player_id)}</select>
-            </div>
-          ` : ''}
+        <div class="flex items-center gap-1.5">
+          ${(me.type === 'boo_coins' || me.type === 'boo_star') ? `<select onchange="updateBoardMidEvent(${mIdx}, 'target_player_id', this.value ? parseInt(this.value, 10) : null)" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-0.5 text-[11px] text-purple-200">${rivalOpts(me.target_player_id)}</select>` : ''}
+          <input type="number" value="${me.coins_delta || 0}" onchange="updateBoardMidEvent(${mIdx}, 'coins_delta', parseInt(this.value, 10) || 0)" class="w-14 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-0.5 font-mono text-center text-amber-200 font-bold" title="Monedas">
+          <span class="text-[10px] text-slate-400">🪙</span>
+          <input type="number" value="${me.stars_delta || 0}" onchange="updateBoardMidEvent(${mIdx}, 'stars_delta', parseInt(this.value, 10) || 0)" class="w-10 bg-slate-950 border border-slate-700 rounded-lg px-1 py-0.5 font-mono text-center text-yellow-300 font-bold" title="Estrellas">
+          <span class="text-[10px] text-slate-400">⭐</span>
+          <button type="button" onclick="removeBoardMidEvent(${mIdx})" class="text-rose-400 hover:text-rose-300 px-1">✕</button>
         </div>
       </div>
     `).join('');
@@ -1279,14 +1485,17 @@ function _renderStage4MidEventsHtml(player, ev) {
   return `
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 4 · Eventos Intermedios en el Recorrido</div>
-        <div class="text-[11px] text-slate-400">Puedes agregar varios eventos (ej. pasó por el banco + compró en tienda + compró estrella).</div>
+        <div class="text-xs font-black text-white uppercase tracking-wider">Etapa 4 · Eventos en el Camino (${mids.length})</div>
+        <div class="text-[11px] text-slate-400">Tienda con precios automáticos, compra de estrella, banco, Boo...</div>
       </div>
-      <span class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold om-mono">${mids.length} evento(s)</span>
+      <button type="button" onclick="boardSelectStage(5)" class="px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-xs font-bold transition">
+        Ir a Casilla Final →
+      </button>
     </div>
 
     <div class="flex flex-wrap gap-1.5">${quickButtons}</div>
-    <div class="space-y-2">${eventsListHtml}</div>
+    ${shopDrawerHtml}
+    <div class="space-y-1.5">${eventsListHtml}</div>
   `;
 }
 
@@ -1431,10 +1640,22 @@ function _updateBoardFooterButtons() {
 // -----------------------------------------------------------------------------
 // STAGE INTERACTION HANDLERS
 // -----------------------------------------------------------------------------
+function _getInitialStageForSlot(turnIdx, playerIdx) {
+  if (!boardCaptureState || playerIdx === 'minigame') return 1;
+  const p = boardCaptureState.players[playerIdx];
+  if (!p) return 1;
+  const inv = recomputeBoardInventories(turnIdx, playerIdx);
+  const backpack = inv[p.id] || [];
+  // If player has items in backpack, start at Stage 1 (Objeto); if empty, jump straight to Stage 3 (Dado)!
+  return backpack.length > 0 ? 1 : 3;
+}
+
 function boardSelectPlayerSlot(slot) {
   if (!boardCaptureState) return;
+  boardShowAllItemsFallback = false;
+  boardShopDrawerOpen = false;
   boardCaptureState.activeSlot = slot;
-  boardCaptureState.currentStage = 1;
+  boardCaptureState.currentStage = _getInitialStageForSlot(boardCaptureState.currentTurnIdx, slot);
   renderBoardCaptureTurn();
 }
 
@@ -1447,6 +1668,7 @@ function boardSelectStage(stageNum) {
 function boardSelectItemUsed(itemName) {
   const { ev } = _getActiveBoardPlayerAndEvent();
   if (!ev) return;
+  boardShowAllItemsFallback = false;
   ev.item_used = itemName;
   const meta = MARIO_PARTY_ITEMS_MAP[itemName];
   const cursed = isPlayerCursedOnTurn(boardCaptureState.currentTurnIdx, ev.player_id);
@@ -1472,7 +1694,7 @@ function boardSelectItemUsed(itemName) {
   renderBoardCaptureTurn();
 }
 
-function applyBoardItemEffectPreset(preset) {
+function applyBoardItemEffectPreset(preset, advanceToDice = false) {
   const { ev } = _getActiveBoardPlayerAndEvent();
   if (!ev) return;
   const ie = ev.turn_stages.item_effect;
@@ -1508,15 +1730,101 @@ function applyBoardItemEffectPreset(preset) {
     ie.target_stars_delta = 0;
   }
   syncBoardEventFromStages(ev);
+  if (advanceToDice) boardCaptureState.currentStage = 3;
   renderBoardCaptureTurn();
 }
 
-function updateBoardItemEffectField(field, val) {
+function applyBoardCurseTarget(targetPid) {
+  const { ev } = _getActiveBoardPlayerAndEvent();
+  if (!ev) return;
+  const ie = ev.turn_stages.item_effect;
+  ie.type = 'curse_target';
+  ie.label = 'Lanzó Dado Maldito';
+  ie.target_player_id = targetPid;
+  syncBoardEventFromStages(ev);
+  boardCaptureState.currentStage = 3;
+  renderBoardCaptureTurn();
+}
+
+function applyBoardPlunderSteal(rivalPid, itemName) {
+  const { ev } = _getActiveBoardPlayerAndEvent();
+  if (!ev) return;
+  const ie = ev.turn_stages.item_effect;
+  ie.type = 'plunder';
+  ie.label = `Robó ${itemName}`;
+  ie.target_player_id = rivalPid;
+  ie.item_gained = itemName;
+  ie.target_item_lost = itemName;
+  syncBoardEventFromStages(ev);
+  boardCaptureState.currentStage = 3;
+  renderBoardCaptureTurn();
+}
+
+function applyBoardPreRollShopBuy(itemName, cost) {
+  const { ev } = _getActiveBoardPlayerAndEvent();
+  if (!ev) return;
+  const ie = ev.turn_stages.item_effect;
+  ie.type = 'shop_ticket';
+  ie.label = cost > 0 ? `Compró ${itemName} (-${cost}🪙)` : `Obtuvo ${itemName}`;
+  ie.coins_delta = -Math.abs(cost || 0);
+  ie.item_gained = itemName;
+  syncBoardEventFromStages(ev);
+  boardCaptureState.currentStage = 3;
+  renderBoardCaptureTurn();
+}
+
+function boardQuickFinishSpace(spaceId) {
+  const { ev, turn } = _getActiveBoardPlayerAndEvent();
+  if (!ev) return;
+  ev.space_type = spaceId;
+  const sp = BOARD_SPACE_MAP[spaceId];
+  const isLast5 = ev.turn_stages.last_five_turns || ((boardCaptureState.totalTurns - turn.turn_number) < 5);
+  if (sp) {
+    let coins = sp.defaultCoins;
+    if (isLast5 && sp.doubleOnLast5) coins *= 2;
+    ev.turn_stages.space_coins_delta = coins;
+  }
+  ev.turn_stages.completed = true;
+  syncBoardEventFromStages(ev);
+  boardShowAllItemsFallback = false;
+  boardShopDrawerOpen = false;
+
+  // Advance directly to next player or Minigame!
+  if (boardCaptureState.activeSlot < boardCaptureState.players.length - 1) {
+    boardCaptureState.activeSlot += 1;
+    boardCaptureState.currentStage = _getInitialStageForSlot(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot);
+  } else {
+    boardCaptureState.activeSlot = 'minigame';
+    if (boardCaptureState.currentTurnIdx === boardCaptureState.totalTurns - 1) {
+      toggleBoardBonusStarsPanel(true);
+    }
+  }
+  renderBoardCaptureTurn();
+}
+
+function buyItemFromBoardShop(itemName, price) {
+  const { ev } = _getActiveBoardPlayerAndEvent();
+  if (!ev) return;
+  const emoji = MARIO_PARTY_ITEMS_MAP[itemName]?.emoji || '🎒';
+  ev.turn_stages.mid_events.push({
+    type: 'shop_buy',
+    label: `🛍️ Compró ${emoji} ${itemName}`,
+    coins_delta: -Math.abs(price || 0),
+    stars_delta: 0,
+    item_gained: itemName,
+  });
+  boardShopDrawerOpen = false;
+  syncBoardEventFromStages(ev);
+  renderBoardCaptureTurn();
+}
+
+function updateBoardItemEffectField(field, val, shouldRerender = false) {
   const { ev } = _getActiveBoardPlayerAndEvent();
   if (!ev) return;
   ev.turn_stages.item_effect[field] = val;
   syncBoardEventFromStages(ev);
-  renderBoardLiveStandings();
+  if (shouldRerender) renderBoardCaptureTurn();
+  else renderBoardLiveStandings();
 }
 
 function setBoardDiceMode(mode) {
@@ -1717,7 +2025,9 @@ function boardNextStep() {
     if (boardCaptureState.currentTurnIdx < boardCaptureState.totalTurns - 1) {
       boardCaptureState.currentTurnIdx += 1;
       boardCaptureState.activeSlot = 0;
-      boardCaptureState.currentStage = 1;
+      boardCaptureState.currentStage = _getInitialStageForSlot(boardCaptureState.currentTurnIdx, 0);
+      boardShowAllItemsFallback = false;
+      boardShopDrawerOpen = false;
       if (boardCaptureState.currentTurnIdx === boardCaptureState.totalTurns - 1) {
         toggleBoardBonusStarsPanel(true);
       }
@@ -1744,10 +2054,12 @@ function boardNextStep() {
     ev.turn_stages.completed = true;
     syncBoardEventFromStages(ev);
   }
+  boardShowAllItemsFallback = false;
+  boardShopDrawerOpen = false;
 
   if (boardCaptureState.activeSlot < boardCaptureState.players.length - 1) {
     boardCaptureState.activeSlot += 1;
-    boardCaptureState.currentStage = 1;
+    boardCaptureState.currentStage = _getInitialStageForSlot(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot);
   } else {
     boardCaptureState.activeSlot = 'minigame';
     if (boardCaptureState.currentTurnIdx === boardCaptureState.totalTurns - 1) {
@@ -1760,9 +2072,11 @@ function boardNextStep() {
 function boardJumpToTurn(turnIdx) {
   if (!boardCaptureState) return;
   if (turnIdx < 0 || turnIdx >= boardCaptureState.totalTurns) return;
+  boardShowAllItemsFallback = false;
+  boardShopDrawerOpen = false;
   boardCaptureState.currentTurnIdx = turnIdx;
   boardCaptureState.activeSlot = 0;
-  boardCaptureState.currentStage = 1;
+  boardCaptureState.currentStage = _getInitialStageForSlot(turnIdx, 0);
   renderBoardCaptureTurn();
 }
 
