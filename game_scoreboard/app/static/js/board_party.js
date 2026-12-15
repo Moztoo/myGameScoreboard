@@ -586,9 +586,68 @@ function renderBoardAnalytics(data) {
   const spaces = (data && data.space_distribution) || [];
   const topItems = (data && data.top_items_used) || [];
   const topMinigames = (data && data.top_minigames) || [];
+  const eventsSummary = (data && data.board_events_summary) || {};
+  const stealPairs = eventsSummary.steal_pairs || [];
+  const chaosStats = eventsSummary.player_chaos_stats || [];
+
+  if (pStats.length === 0 && spaces.length === 0 && stealPairs.length === 0 && chaosStats.length === 0) {
+    telemetryEl.innerHTML = `<div class="text-center py-6 text-slate-500 text-xs">Registra eventos destacados (robos, Bowser, Chance Time) o turnos para ver telemetría del tablero.</div>`;
+    return;
+  }
+
+  const chaosHtml = (stealPairs.length > 0 || chaosStats.length > 0) ? `
+    <div class="space-y-2.5">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-purple-300 om-mono">⚡ Robos, Bowser y Chance Time (${eventsSummary.total_events || 0} eventos)</div>
+      ${stealPairs.length > 0 ? `
+        <div class="flex flex-wrap gap-1.5">
+          ${stealPairs.map(sp => `
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/40 border border-purple-500/35 text-[11px] text-slate-200">
+              <span>👻</span>
+              <strong style="color: ${sp.thief_color}">${sp.thief_name}</strong>
+              <span class="text-slate-400">→ robó a →</span>
+              <strong style="color: ${sp.victim_color}">${sp.victim_name}</strong>
+              ${sp.stars > 0 ? `<span class="font-mono font-bold text-yellow-300">${sp.stars}⭐</span>` : ''}
+              ${sp.coins > 0 ? `<span class="font-mono font-bold text-amber-300">${sp.coins}🪙</span>` : ''}
+            </span>
+          `).join('')}
+        </div>
+      ` : ''}
+      ${chaosStats.length > 0 ? `
+        <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
+          <table class="w-full text-left text-xs text-slate-300">
+            <thead class="bg-slate-900/90 text-[10px] uppercase text-slate-400 border-b border-slate-800 om-mono">
+              <tr>
+                <th class="py-2 px-2.5">Jugador</th>
+                <th class="py-2 px-2 text-center">👻 Robó ⭐</th>
+                <th class="py-2 px-2 text-center">🎯 Le Robaron</th>
+                <th class="py-2 px-2 text-center">🐢 Bowser</th>
+                <th class="py-2 px-2 text-center">⏰ Chance</th>
+                <th class="py-2 px-2 text-center">💀 Otras</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${chaosStats.map(cs => `
+                <tr class="border-b border-slate-800/60 last:border-0">
+                  <td class="py-2 px-2.5 font-bold text-white flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full" style="background-color: ${cs.color_hex}"></span>
+                    <span>${cs.nickname}</span>
+                  </td>
+                  <td class="py-2 px-2 text-center font-mono text-purple-300 font-bold">${cs.stars_stolen}⭐${cs.coins_stolen ? ` <span class="text-[10px] text-amber-300">+${cs.coins_stolen}🪙</span>` : ''}</td>
+                  <td class="py-2 px-2 text-center font-mono text-rose-300">${cs.stars_stolen_from}⭐</td>
+                  <td class="py-2 px-2 text-center font-mono text-red-400">${cs.stars_lost_bowser}⭐</td>
+                  <td class="py-2 px-2 text-center font-mono text-sky-300">${cs.stars_lost_chance}⭐</td>
+                  <td class="py-2 px-2 text-center font-mono text-slate-400">${cs.stars_lost_other}⭐</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
+    </div>
+  ` : '';
 
   if (pStats.length === 0 && spaces.length === 0) {
-    telemetryEl.innerHTML = `<div class="text-center py-6 text-slate-500 text-xs">Registra turnos en Modo Captura Turno a Turno para ver telemetría de dados, casillas y objetos.</div>`;
+    telemetryEl.innerHTML = chaosHtml;
     return;
   }
 
@@ -628,6 +687,7 @@ function renderBoardAnalytics(data) {
     : '';
 
   telemetryEl.innerHTML = `
+    ${chaosHtml}
     <div class="space-y-1.5">
       <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 om-mono">🎲 Telemetría por Jugador (Turno a Turno)</div>
       <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
@@ -3055,7 +3115,29 @@ function openBoardMatchDetailModal(matchId) {
   const turnsEl = document.getElementById('bmd-turns-list');
   if (turnsEl) {
     if (!match.turns || match.turns.length === 0) {
-      turnsEl.innerHTML = `<div class="text-center py-6 text-slate-500 text-xs">Esta partida se guardó en modo manual sin detalle turno a turno.</div>`;
+      const bEvents = Array.isArray(match.board_events) ? match.board_events : (match.rule_values?.board_events || []);
+      if (bEvents.length > 0) {
+        const playersMap = {};
+        (match.scores || []).forEach(sc => {
+          playersMap[sc.player_id] = {
+            id: sc.player_id,
+            nickname: sc.player_nickname || sc.player_name,
+            color_hex: sc.color_hex || '#6366f1',
+          };
+        });
+        turnsEl.innerHTML = `
+          <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+            <div class="text-xs font-bold text-purple-300 flex items-center gap-1.5">
+              <span>⚡</span> Eventos Destacados de la Partida (Marcador Final)
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${bEvents.map(ev => formatBoardEventBadgeHtml(ev, playersMap)).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        turnsEl.innerHTML = `<div class="text-center py-6 text-slate-500 text-xs">Esta partida se guardó con marcador final directo sin detalle turno a turno.</div>`;
+      }
     } else {
       const playersById = {};
       (match.scores || []).forEach(sc => { playersById[sc.player_id] = sc.player_nickname || sc.player_name; });
@@ -3549,4 +3631,179 @@ async function resetCalibratedBoardNodes() {
     showToast('Error al restablecer casillas', 'error');
   }
 }
+
+// -----------------------------------------------------------------------------
+// QUICK BOARD HIGHLIGHT EVENTS (STEALS, BOWSER, CHANCE TIME) FOR FINAL SCOREBOARD
+// -----------------------------------------------------------------------------
+let matchBoardEventsDraft = [];
+
+const BOARD_HIGHLIGHT_EVENT_META = {
+  steal_star: { emoji: '👻', label: 'Robo de Estrella', cls: 'bg-purple-500/15 border-purple-500/35 text-purple-200', hasTarget: true, unit: 'stars' },
+  steal_coins: { emoji: '🪙', label: 'Robo de Monedas', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-200', hasTarget: true, unit: 'coins' },
+  bowser: { emoji: '🐢', label: 'Bowser', cls: 'bg-rose-500/15 border-rose-500/35 text-rose-200', hasTarget: false, unit: 'stars' },
+  chance_time: { emoji: '⏰', label: 'Chance Time', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-200', hasTarget: true, optionalTarget: true, unit: 'stars' },
+  loss_star: { emoji: '💀', label: 'Otra Pérdida', cls: 'bg-slate-800 border-slate-600 text-slate-200', hasTarget: false, unit: 'stars' },
+};
+
+function initMatchBoardEventsDraft(events = []) {
+  matchBoardEventsDraft = Array.isArray(events)
+    ? events.map(ev => ({
+        event_type: ev.event_type || 'steal_star',
+        player_id: Number(ev.player_id) || 0,
+        target_player_id: ev.target_player_id != null ? Number(ev.target_player_id) : null,
+        stars: parseInt(ev.stars ?? 0, 10) || 0,
+        coins: parseInt(ev.coins ?? 0, 10) || 0,
+        notes: ev.notes || '',
+      }))
+    : [];
+  renderMatchBoardEventsConfig();
+}
+
+function addMatchBoardEvent(eventType) {
+  if (!currentRecordingSession) return;
+  const selectedIds = Array.from(currentSelectedPlayerIds || []);
+  const firstId = selectedIds[0] || (currentRecordingSession.players[0]?.id ?? 0);
+  const secondId = selectedIds.length > 1 ? selectedIds[1] : (currentRecordingSession.players[1]?.id ?? null);
+  const meta = BOARD_HIGHLIGHT_EVENT_META[eventType] || BOARD_HIGHLIGHT_EVENT_META.steal_star;
+
+  matchBoardEventsDraft.push({
+    event_type: eventType,
+    player_id: firstId,
+    target_player_id: meta.hasTarget && !meta.optionalTarget ? secondId : null,
+    stars: meta.unit === 'stars' ? 1 : 0,
+    coins: meta.unit === 'coins' ? 10 : 0,
+    notes: '',
+  });
+  renderMatchBoardEventsConfig();
+}
+
+function removeMatchBoardEvent(idx) {
+  matchBoardEventsDraft.splice(idx, 1);
+  renderMatchBoardEventsConfig();
+}
+
+function updateMatchBoardEvent(idx, field, value) {
+  const ev = matchBoardEventsDraft[idx];
+  if (!ev) return;
+  if (field === 'player_id') {
+    ev.player_id = parseInt(value, 10) || 0;
+  } else if (field === 'target_player_id') {
+    ev.target_player_id = value === '' ? null : (parseInt(value, 10) || null);
+  } else if (field === 'stars' || field === 'coins') {
+    ev[field] = Math.max(0, parseInt(value, 10) || 0);
+  } else {
+    ev[field] = value;
+  }
+}
+
+function collectMatchBoardEvents() {
+  return matchBoardEventsDraft
+    .filter(ev => ev.player_id > 0)
+    .map(ev => ({
+      event_type: ev.event_type,
+      player_id: ev.player_id,
+      target_player_id: ev.target_player_id || null,
+      stars: ev.stars || 0,
+      coins: ev.coins || 0,
+      notes: (ev.notes || '').trim(),
+    }));
+}
+
+function renderMatchBoardEventsConfig() {
+  const section = document.getElementById('match-board-events-section');
+  const listEl = document.getElementById('match-board-events-list');
+  if (!section || !listEl) return;
+
+  const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame);
+  if (!isBoard || !currentRecordingSession) {
+    section.classList.add('hidden');
+    return;
+  }
+  section.classList.remove('hidden');
+
+  if (matchBoardEventsDraft.length === 0) {
+    listEl.innerHTML = `<div class="text-[11px] text-slate-500 italic py-1">Sin eventos agregados. Usa los botones de arriba si hubo robos, Bowser o Chance Time.</div>`;
+    return;
+  }
+
+  const players = currentRecordingSession.players.filter(p => currentSelectedPlayerIds.has(p.id));
+  const pool = players.length > 0 ? players : currentRecordingSession.players;
+  const playerOpts = (selectedId, includeNone = false, noneLabel = '— Banco / Nadie —') => {
+    const noneOpt = includeNone ? `<option value="" ${selectedId == null ? 'selected' : ''}>${noneLabel}</option>` : '';
+    return noneOpt + pool.map(p => `<option value="${p.id}" ${Number(selectedId) === p.id ? 'selected' : ''}>${p.nickname || p.name}</option>`).join('');
+  };
+
+  listEl.innerHTML = matchBoardEventsDraft.map((ev, idx) => {
+    const meta = BOARD_HIGHLIGHT_EVENT_META[ev.event_type] || BOARD_HIGHLIGHT_EVENT_META.steal_star;
+    const isCoins = meta.unit === 'coins';
+    const qtyField = isCoins ? 'coins' : 'stars';
+    const qtyVal = isCoins ? ev.coins : ev.stars;
+    const qtyLabel = isCoins ? '🪙' : '⭐';
+
+    let relationHtml = '';
+    if (ev.event_type === 'steal_star' || ev.event_type === 'steal_coins') {
+      relationHtml = `
+        <select onchange="updateMatchBoardEvent(${idx}, 'player_id', this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-semibold">
+          ${playerOpts(ev.player_id)}
+        </select>
+        <span class="text-[11px] text-slate-400">robó a</span>
+        <select onchange="updateMatchBoardEvent(${idx}, 'target_player_id', this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-semibold">
+          ${playerOpts(ev.target_player_id, false)}
+        </select>
+      `;
+    } else if (ev.event_type === 'chance_time') {
+      relationHtml = `
+        <select onchange="updateMatchBoardEvent(${idx}, 'player_id', this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-semibold">
+          ${playerOpts(ev.player_id)}
+        </select>
+        <span class="text-[11px] text-slate-400">perdió / dio a</span>
+        <select onchange="updateMatchBoardEvent(${idx}, 'target_player_id', this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-semibold">
+          ${playerOpts(ev.target_player_id, true)}
+        </select>
+      `;
+    } else {
+      relationHtml = `
+        <select onchange="updateMatchBoardEvent(${idx}, 'player_id', this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-semibold">
+          ${playerOpts(ev.player_id)}
+        </select>
+        <span class="text-[11px] text-slate-400">perdió</span>
+      `;
+    }
+
+    return `
+      <div class="flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-slate-950/75 border border-slate-800">
+        <span class="px-2 py-0.5 rounded-lg border text-[10px] font-bold ${meta.cls}">${meta.emoji} ${meta.label}</span>
+        ${relationHtml}
+        <div class="flex items-center gap-1">
+          <input type="number" min="0" max="999" value="${qtyVal}" oninput="updateMatchBoardEvent(${idx}, '${qtyField}', this.value)" class="w-14 text-center bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-amber-300 font-bold">
+          <span class="text-xs">${qtyLabel}</span>
+        </div>
+        <input type="text" value="${(ev.notes || '').replace(/"/g, '&quot;')}" oninput="updateMatchBoardEvent(${idx}, 'notes', this.value)" placeholder="Nota (opcional)" class="flex-1 min-w-[110px] bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-200">
+        <button type="button" onclick="removeMatchBoardEvent(${idx})" class="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 text-xs transition" title="Quitar evento">✕</button>
+      </div>
+    `;
+  }).join('');
+}
+
+function formatBoardEventBadgeHtml(ev, playersById = {}) {
+  const meta = BOARD_HIGHLIGHT_EVENT_META[ev.event_type] || { emoji: '⚡', label: ev.event_type, cls: 'bg-slate-800 border-slate-700 text-slate-200', unit: 'stars' };
+  const p = playersById[ev.player_id] || { nickname: `#${ev.player_id}`, color_hex: '#6366f1' };
+  const t = ev.target_player_id ? (playersById[ev.target_player_id] || { nickname: `#${ev.target_player_id}`, color_hex: '#6366f1' }) : null;
+  const qtyText = meta.unit === 'coins'
+    ? (ev.coins ? `${ev.coins}🪙` : '')
+    : (ev.stars ? `${ev.stars}⭐` : '');
+  const noteText = ev.notes ? ` <span class="text-slate-400 italic">(${ev.notes})</span>` : '';
+
+  let desc = '';
+  if (ev.event_type === 'steal_star' || ev.event_type === 'steal_coins') {
+    desc = `<strong style="color:${p.color_hex}">${p.nickname}</strong> robó ${qtyText} a <strong style="color:${t ? t.color_hex : '#cbd5e1'}">${t ? t.nickname : '—'}</strong>`;
+  } else if (ev.event_type === 'chance_time' && t) {
+    desc = `<strong style="color:${p.color_hex}">${p.nickname}</strong> → ${qtyText} a <strong style="color:${t.color_hex}">${t.nickname}</strong>`;
+  } else {
+    desc = `<strong style="color:${p.color_hex}">${p.nickname}</strong> perdió ${qtyText} (${meta.label})`;
+  }
+
+  return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] ${meta.cls}">${meta.emoji} ${desc}${noteText}</span>`;
+}
+
 

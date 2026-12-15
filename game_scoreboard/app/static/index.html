@@ -1180,7 +1180,8 @@
                   <tr>
                     <th class="py-2 px-2.5">Jugador</th>
                     <th class="py-2 px-2.5 w-16 text-center manual-score-col">Lugar</th>
-                    <th class="py-2 px-2.5 w-20 text-center manual-score-col">Puntos</th>
+                    <th class="py-2 px-2.5 w-20 text-center manual-score-col" id="match-score-col-th">Puntos</th>
+                    <th class="py-2 px-2.5 w-20 text-center board-coins-col hidden">🪙 Monedas</th>
                     <th class="py-2 px-2.5" id="match-extra-metric-th">Personaje</th>
                   </tr>
                 </thead>
@@ -1190,20 +1191,53 @@
             </div>
           </div>
 
-          <!-- Drag & Drop Turn Order (Mario Party / Board Games) -->
-          <div id="match-board-order-section" class="hidden p-3.5 rounded-xl bg-amber-950/15 border border-amber-500/30 space-y-2.5">
+          <!-- Board Highlight Events (Steals, Bowser, Chance Time) -->
+          <div id="match-board-events-section" class="hidden p-3.5 rounded-xl bg-purple-950/15 border border-purple-500/30 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                  <span>🔀</span> Orden de Turno (Arrastra para reordenar)
+                <div class="text-[11px] font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
+                  <span>⚡</span> Eventos Destacados (Robos, Bowser, Chance Time)
                 </div>
-                <p class="text-[10px] text-slate-400">Define quién tira 1º, 2º, 3º y 4º en el tablero (arrastra o usa las flechas ↑/↓).</p>
+                <p class="text-[10px] text-slate-400">Opcional: registra quién le robó a quién y quién perdió estrellas en Bowser o Chance Time.</p>
               </div>
-              <button type="button" onclick="shuffleBoardPlayerOrder()" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-bold transition">
-                🎲 Sortear Orden
-              </button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="addMatchBoardEvent('steal_star')" class="px-2 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/35 border border-purple-500/40 text-purple-200 text-[11px] font-bold transition">
+                  👻 + Robo ⭐
+                </button>
+                <button type="button" onclick="addMatchBoardEvent('steal_coins')" class="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/35 text-amber-200 text-[11px] font-bold transition">
+                  🪙 + Robo Monedas
+                </button>
+                <button type="button" onclick="addMatchBoardEvent('bowser')" class="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-rose-200 text-[11px] font-bold transition">
+                  🐢 + Bowser
+                </button>
+                <button type="button" onclick="addMatchBoardEvent('chance_time')" class="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-500/35 text-sky-200 text-[11px] font-bold transition">
+                  ⏰ + Chance Time
+                </button>
+                <button type="button" onclick="addMatchBoardEvent('loss_star')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold transition">
+                  💀 + Otra Pérdida
+                </button>
+              </div>
             </div>
-            <div id="match-board-order-list" class="space-y-1.5"></div>
+            <div id="match-board-events-list" class="space-y-1.5"></div>
+          </div>
+
+          <!-- Drag & Drop Turn Order (Optional, for Turn-by-Turn Capture Mode) -->
+          <div id="match-board-order-section" class="hidden p-3 rounded-xl bg-amber-950/10 border border-amber-500/25">
+            <details id="match-board-order-details">
+              <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                <span>🔀 Orden de Turno (Opcional · Solo Modo Turno a Turno)</span>
+                <span class="text-[10px] font-normal text-slate-400">Toca para expandir</span>
+              </summary>
+              <div class="mt-2.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-[10px] text-slate-400">Define quién tira 1º, 2º, 3º y 4º en el tablero (arrastra o usa ↑/↓).</p>
+                  <button type="button" onclick="shuffleBoardPlayerOrder()" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-bold transition">
+                    🎲 Sortear Orden
+                  </button>
+                </div>
+                <div id="match-board-order-list" class="space-y-1.5"></div>
+              </div>
+            </details>
           </div>
 
           <div>
@@ -2123,8 +2157,8 @@
   </footer>
 
   <!-- JavaScript Code: loaded with relative path supported by <base> -->
-  <script src="static/js/app.js?v=1.8.2"></script>
+  <script src="static/js/app.js?v=1.8.3"></script>
   <script src="static/js/board_maps.js?v=1.8.2"></script>
-  <script src="static/js/board_party.js?v=1.8.2"></script>
+  <script src="static/js/board_party.js?v=1.8.3"></script>
 </body>
 </html>

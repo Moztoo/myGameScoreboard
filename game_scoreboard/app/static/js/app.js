@@ -2341,14 +2341,30 @@ function renderSessionDetail(s) {
           `;
         }
 
+        const hasTurns = (m.turns && m.turns.length > 0);
+        const bEvents = Array.isArray(m.board_events) ? m.board_events : (m.rule_values?.board_events || []);
+        const boardPlayersMap = {};
+        (m.scores || []).forEach(sc => {
+          boardPlayersMap[sc.player_id] = {
+            id: sc.player_id,
+            nickname: sc.player_nickname || sc.player_name,
+            color_hex: sc.color_hex || '#6366f1',
+          };
+        });
+        const boardEventsHtml = (isBoardSession && bEvents.length > 0 && typeof formatBoardEventBadgeHtml === 'function')
+          ? `<div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/70">${bEvents.map(ev => formatBoardEventBadgeHtml(ev, boardPlayersMap)).join('')}</div>`
+          : '';
+
         return `
           <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
-              <div onclick="${isBoardSession ? `openBoardMatchDetailModal(${m.id})` : `openCupDetail(${m.id})`}" class="flex flex-wrap items-center gap-2 cursor-pointer group" title="${isBoardSession ? 'Ver detalle turno a turno' : 'Ver evolución de la copa carrera a carrera'}">
+              <div onclick="${isBoardSession ? `openBoardMatchDetailModal(${m.id})` : `openCupDetail(${m.id})`}" class="flex flex-wrap items-center gap-2 cursor-pointer group" title="${isBoardSession ? (hasTurns ? 'Ver detalle turno a turno' : 'Ver detalle de la partida') : 'Ver evolución de la copa carrera a carrera'}">
                 <span class="font-black text-indigo-400 group-hover:text-indigo-300 text-sm transition">Partida #${m.match_number}</span>
                 <span class="text-xs text-slate-300 font-semibold">(${m.match_type})</span>
                 ${isBoardSession
-                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">🎲 ${(m.turns && m.turns.length) || m.turn_count || 0} turnos</span>`
+                  ? (hasTurns
+                      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">🎲 ${m.turns.length} turnos</span>`
+                      : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">🏁 Marcador Final</span>${bEvents.length > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">⚡ ${bEvents.length} eventos</span>` : ''}`)
                   : (m.race_count ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/30">🏁 ${m.race_count} carreras</span>` : '')
                 }
                 ${practiceBadge}
@@ -2356,8 +2372,8 @@ function renderSessionDetail(s) {
               <div class="flex items-center gap-1.5">
                 <span class="text-[11px] text-slate-500 mr-1">${new Date(m.played_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
                 ${isBoardSession ? `
-                  <button onclick="openBoardMatchDetailModal(${m.id})" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-xs font-semibold transition flex items-center gap-1" title="Ver resolución turno a turno">
-                    <span>📜</span> Turno a Turno
+                  <button onclick="openBoardMatchDetailModal(${m.id})" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-xs font-semibold transition flex items-center gap-1" title="${hasTurns ? 'Ver resolución turno a turno' : 'Ver resumen y eventos'}">
+                    <span>${hasTurns ? '📜' : '⚡'}</span> ${hasTurns ? 'Turno a Turno' : 'Resumen'}
                   </button>
                 ` : `
                   <button onclick="openCupDetail(${m.id})" class="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition flex items-center gap-1" title="Ver gráficas de evolución de esta copa">
@@ -2382,6 +2398,8 @@ function renderSessionDetail(s) {
                 </tbody>
               </table>
             </div>
+
+            ${boardEventsHtml}
 
             ${racesDetailHtml}
 
@@ -2857,6 +2875,9 @@ function toggleManualScoreTable(forceState = null) {
   }
   const cols = document.querySelectorAll('.manual-score-col');
   cols.forEach(c => c.classList.toggle('hidden', !showManualScoresInConfig));
+  const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame);
+  const coinsCols = document.querySelectorAll('.board-coins-col');
+  coinsCols.forEach(c => c.classList.toggle('hidden', !(isBoard && showManualScoresInConfig)));
   const btn = document.getElementById('btn-toggle-manual-scores');
   if (btn) {
     btn.textContent = showManualScoresInConfig
@@ -2879,6 +2900,28 @@ function autoRankMarioKartScores() {
   });
 
   playerScores.sort((a, b) => b.score - a.score);
+
+  playerScores.forEach((item, idx) => {
+    const rankInp = document.querySelector(`[name="rank_${item.playerId}"]`);
+    if (rankInp) {
+      rankInp.value = idx + 1;
+    }
+  });
+}
+
+function autoRankBoardScores() {
+  if (typeof isBoardTurnGame !== 'function' || !isBoardTurnGame(currentMatchGame)) return;
+
+  const playerScores = [];
+  currentSelectedPlayerIds.forEach(playerId => {
+    const starsInp = document.querySelector(`[name="score_${playerId}"]`);
+    const coinsInp = document.querySelector(`[name="coins_${playerId}"]`);
+    const starsVal = starsInp ? (parseInt(starsInp.value, 10) || 0) : 0;
+    const coinsVal = coinsInp ? (parseInt(coinsInp.value, 10) || 0) : 0;
+    playerScores.push({ playerId, stars: starsVal, coins: coinsVal });
+  });
+
+  playerScores.sort((a, b) => (b.stars - a.stars) || (b.coins - a.coins));
 
   playerScores.forEach((item, idx) => {
     const rankInp = document.querySelector(`[name="rank_${item.playerId}"]`);
@@ -2930,10 +2973,24 @@ function updateMatchParticipantsUI(existingScoresMap = null) {
   if (!scoresBody) return;
 
   const isMK = isMarioKartGame(currentMatchGame);
+  const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame);
+
+  const scoreTh = document.getElementById('match-score-col-th');
+  if (scoreTh) {
+    scoreTh.textContent = isBoard ? '⭐ Estrellas' : 'Puntos';
+  }
+  document.querySelectorAll('.board-coins-col').forEach(c => {
+    c.classList.toggle('hidden', !(isBoard && showManualScoresInConfig));
+  });
 
   const autoRankBanner = document.getElementById('mk-auto-rank-banner');
   if (autoRankBanner) {
-    autoRankBanner.classList.toggle('hidden', !isMK || !showManualScoresInConfig);
+    autoRankBanner.classList.toggle('hidden', !(isMK || isBoard) || !showManualScoresInConfig);
+    if (isBoard) {
+      autoRankBanner.innerHTML = `<span>⭐</span> Auto-ranking (Estrellas · Monedas)`;
+    } else if (isMK) {
+      autoRankBanner.innerHTML = `<span>🏎️</span> Auto-ranking`;
+    }
   }
 
   const selectedPlayers = currentRecordingSession.players.filter(p => currentSelectedPlayerIds.has(p.id));
@@ -2959,12 +3016,16 @@ function updateMatchParticipantsUI(existingScoresMap = null) {
 
   scoresBody.innerHTML = selectedPlayers.map((p, idx) => {
     let rankVal = idx + 1;
-    let scoreVal = currentGameDefaultPoints[idx] !== undefined ? currentGameDefaultPoints[idx] : 0;
+    let scoreVal = isBoard ? 0 : (currentGameDefaultPoints[idx] !== undefined ? currentGameDefaultPoints[idx] : 0);
+    let coinsVal = 0;
     let metricVal = preservedMetrics[p.id] || lastCharacterByPlayer[p.id] || '';
 
     if (existingScoresMap && existingScoresMap[p.id]) {
       rankVal = existingScoresMap[p.id].rank_position;
-      scoreVal = existingScoresMap[p.id].score;
+      scoreVal = isBoard
+        ? (existingScoresMap[p.id].metrics?.stars ?? existingScoresMap[p.id].score ?? 0)
+        : existingScoresMap[p.id].score;
+      coinsVal = existingScoresMap[p.id].metrics?.coins ?? 0;
       metricVal = existingScoresMap[p.id].metrics?.character || existingScoresMap[p.id].metrics?.kart || metricVal;
     }
 
@@ -2989,13 +3050,17 @@ function updateMatchParticipantsUI(existingScoresMap = null) {
       `;
     }
 
-    const rankInputHtml = isMK
+    const rankInputHtml = (isMK || isBoard)
       ? `<input type="number" name="rank_${p.id}" value="${rankVal}" readonly class="w-full text-center bg-slate-900/90 border border-indigo-500/30 rounded-lg px-2 py-1 text-xs text-indigo-300 font-black cursor-default select-none focus:outline-none">`
       : `<input type="number" name="rank_${p.id}" value="${rankVal}" min="1" max="100" class="w-full text-center bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-bold">`;
 
     const scoreInputHtml = isMK
       ? `<input type="number" name="score_${p.id}" value="${scoreVal}" step="any" oninput="autoRankMarioKartScores()" class="w-full text-center bg-slate-900 border border-slate-700 focus:border-indigo-500 rounded-lg px-2 py-1 text-xs text-amber-400 font-black">`
-      : `<input type="number" name="score_${p.id}" value="${scoreVal}" step="any" class="w-full text-center bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-black">`;
+      : (isBoard
+        ? `<input type="number" name="score_${p.id}" value="${scoreVal}" min="0" step="1" oninput="autoRankBoardScores()" class="w-full text-center bg-slate-900 border border-slate-700 focus:border-amber-500 rounded-lg px-2 py-1 text-xs text-yellow-300 font-black">`
+        : `<input type="number" name="score_${p.id}" value="${scoreVal}" step="any" class="w-full text-center bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-amber-400 font-black">`);
+
+    const coinsInputHtml = `<input type="number" name="coins_${p.id}" value="${coinsVal}" min="0" step="1" oninput="autoRankBoardScores()" class="w-full text-center bg-slate-900 border border-slate-700 focus:border-amber-500 rounded-lg px-2 py-1 text-xs text-amber-200 font-bold">`;
 
     return `
       <tr class="hover:bg-slate-800/20">
@@ -3011,6 +3076,9 @@ function updateMatchParticipantsUI(existingScoresMap = null) {
         <td class="py-2.5 px-2 manual-score-col ${hiddenClass}">
           ${scoreInputHtml}
         </td>
+        <td class="py-2.5 px-2 board-coins-col ${(isBoard && showManualScoresInConfig) ? '' : 'hidden'}">
+          ${coinsInputHtml}
+        </td>
         <td class="py-2 px-2.5">
           ${metricInput}
         </td>
@@ -3021,8 +3089,14 @@ function updateMatchParticipantsUI(existingScoresMap = null) {
   if (isMK && showManualScoresInConfig) {
     autoRankMarioKartScores();
   }
+  if (isBoard && showManualScoresInConfig) {
+    autoRankBoardScores();
+  }
   if (typeof renderBoardTurnOrderConfig === 'function') {
     renderBoardTurnOrderConfig();
+  }
+  if (typeof renderMatchBoardEventsConfig === 'function') {
+    renderMatchBoardEventsConfig();
   }
 }
 
@@ -3279,16 +3353,28 @@ async function prepareMatchModalBase(session, initialMatchType = null, initialRu
   showMatchModalStep('config');
 
   const captureBtn = document.getElementById('btn-start-capture-mode');
+  const saveBtn = document.getElementById('btn-save-match');
+  const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(game);
   if (captureBtn) {
-    if (typeof isBoardTurnGame === 'function' && isBoardTurnGame(game)) {
-      captureBtn.innerHTML = `<span>🎲</span> Iniciar Modo Captura (Turno a Turno) →`;
+    if (isBoard) {
+      captureBtn.innerHTML = `<span>🎲</span> Modo Turno a Turno (Avanzado)`;
+      captureBtn.className = 'px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition';
       captureBtn.classList.remove('hidden');
     } else if (isMarioKartGame(game) || game.game_mode === 'racing') {
       captureBtn.innerHTML = `<span>🎮</span> Iniciar Modo Captura (Carrera por Carrera) →`;
+      captureBtn.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition';
       captureBtn.classList.remove('hidden');
     } else {
       captureBtn.innerHTML = `<span>🎮</span> Iniciar Modo Captura →`;
+      captureBtn.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition';
       captureBtn.classList.remove('hidden');
+    }
+  }
+  if (saveBtn) {
+    if (isBoard) {
+      saveBtn.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition';
+    } else {
+      saveBtn.className = 'px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold transition';
     }
   }
 
@@ -3303,13 +3389,14 @@ async function openRecordMatchModal(sessionId) {
 
     currentEditingMatchId = null;
     const game = await prepareMatchModalBase(session);
+    const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(game);
 
     document.getElementById('match-modal-title').innerHTML = `<span>🏁</span> Registrar Partida #${session.matches.length + 1}`;
     document.getElementById('match-modal-subtitle').textContent = `Juego: ${game.name} · ${session.title}`;
-    document.getElementById('btn-save-match').textContent = '💾 Guardar Puntaje Manual';
+    document.getElementById('btn-save-match').textContent = isBoard ? '💾 Guardar Marcador Final' : '💾 Guardar Puntaje Manual';
 
-    // Hide manual score columns by default to highlight Capture Mode
-    toggleManualScoreTable(false);
+    // Show final scoreboard directly for Mario Party / board_turn; hide by default for Capture Mode games
+    toggleManualScoreTable(isBoard);
 
     // Select all session players by default
     currentSelectedPlayerIds = new Set(session.players.map(p => p.id));
@@ -3328,6 +3415,10 @@ async function openRecordMatchModal(sessionId) {
     document.getElementById('match-is-practice').checked = false;
     document.getElementById('match-notes').value = '';
 
+    if (typeof initMatchBoardEventsDraft === 'function') {
+      initMatchBoardEventsDraft([]);
+    }
+
     updateMatchParticipantsUI();
     openModal('modal-match');
   } catch (err) {
@@ -3342,11 +3433,12 @@ async function openEditMatchModal(matchId) {
 
   try {
     currentEditingMatchId = matchId;
-    await prepareMatchModalBase(currentRecordingSession, match.match_type, match.rule_values || {});
+    const game = await prepareMatchModalBase(currentRecordingSession, match.match_type, match.rule_values || {});
+    const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(game);
 
     document.getElementById('match-modal-title').innerHTML = `<span>✏️</span> Editar Partida #${match.match_number}`;
     document.getElementById('match-modal-subtitle').textContent = `Modificando resultados de Partida #${match.match_number} (${match.match_type})`;
-    document.getElementById('btn-save-match').textContent = '💾 Actualizar Puntaje Manual';
+    document.getElementById('btn-save-match').textContent = isBoard ? '💾 Actualizar Marcador Final' : '💾 Actualizar Puntaje Manual';
 
     // Show manual score columns when editing so they can edit either manually or via Capture Mode
     toggleManualScoreTable(true);
@@ -3373,6 +3465,10 @@ async function openEditMatchModal(matchId) {
 
     const existingScoresMap = {};
     match.scores.forEach(sc => { existingScoresMap[sc.player_id] = sc; });
+
+    if (typeof initMatchBoardEventsDraft === 'function') {
+      initMatchBoardEventsDraft(match.board_events || match.rule_values?.board_events || []);
+    }
 
     updateMatchParticipantsUI(existingScoresMap);
     openModal('modal-match');
@@ -4335,17 +4431,26 @@ async function handleCreateOrUpdateMatch(e) {
   });
 
   // Collect scores only for participating players
+  const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame);
   const scores = [];
   currentSelectedPlayerIds.forEach(playerId => {
     const rankInp = document.querySelector(`[name="rank_${playerId}"]`);
     const scoreInp = document.querySelector(`[name="score_${playerId}"]`);
+    const coinsInp = document.querySelector(`[name="coins_${playerId}"]`);
     const metricInp = document.querySelector(`[name="metric_${playerId}"]`);
 
     const rank_position = rankInp ? parseInt(rankInp.value, 10) || 1 : 1;
-    const score = scoreInp ? parseFloat(scoreInp.value) || 0 : 0;
+    let score = scoreInp ? parseFloat(scoreInp.value) || 0 : 0;
     const metrics = {};
     if (metricInp && metricInp.value) {
       metrics['character'] = metricInp.value;
+    }
+    if (isBoard) {
+      const starsInt = parseInt(score, 10) || 0;
+      const coinsInt = coinsInp ? (parseInt(coinsInp.value, 10) || 0) : 0;
+      metrics['stars'] = starsInt;
+      metrics['coins'] = coinsInt;
+      score = starsInt;
     }
 
     scores.push({
@@ -4358,6 +4463,11 @@ async function handleCreateOrUpdateMatch(e) {
 
   if (isMarioKartGame(currentMatchGame)) {
     scores.sort((a, b) => b.score - a.score);
+    scores.forEach((sc, idx) => {
+      sc.rank_position = idx + 1;
+    });
+  } else if (isBoard) {
+    scores.sort((a, b) => (b.metrics.stars - a.metrics.stars) || (b.metrics.coins - a.metrics.coins));
     scores.forEach((sc, idx) => {
       sc.rank_position = idx + 1;
     });
@@ -4386,7 +4496,8 @@ async function handleCreateOrUpdateMatch(e) {
         rule_values,
         is_practice,
         notes,
-        scores
+        scores,
+        ...(isBoard && typeof collectMatchBoardEvents === 'function' ? { board_events: collectMatchBoardEvents() } : {})
       })
     });
 
@@ -4415,7 +4526,8 @@ async function handleCreateOrUpdateMatch(e) {
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = currentEditingMatchId ? '💾 Actualizar Puntaje Manual' : '💾 Guardar Puntaje Manual';
+      const saveLabel = isBoard ? 'Marcador Final' : 'Puntaje Manual';
+      submitBtn.textContent = currentEditingMatchId ? `💾 Actualizar ${saveLabel}` : `💾 Guardar ${saveLabel}`;
     }
   }
 }

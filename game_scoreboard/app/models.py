@@ -157,6 +157,15 @@ class BonusStarInput(BaseModel):
     stars: int = 1
 
 
+class BoardHighlightEventInput(BaseModel):
+    event_type: str  # steal_star, steal_coins, bowser, chance_time, loss_star, other
+    player_id: int
+    target_player_id: Optional[int] = None
+    stars: int = 0
+    coins: int = 0
+    notes: Optional[str] = ""
+
+
 class MatchCreate(BaseModel):
     match_type: str
     rule_values: Dict[str, Any] = Field(default_factory=dict)
@@ -166,6 +175,7 @@ class MatchCreate(BaseModel):
     races: List[MatchRaceInput] = Field(default_factory=list)
     turns: List[MatchTurnInput] = Field(default_factory=list)
     bonus_stars: List[BonusStarInput] = Field(default_factory=list)
+    board_events: Optional[List[BoardHighlightEventInput]] = None
 
 
 class MatchResponse(BaseModel):

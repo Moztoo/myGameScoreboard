@@ -292,6 +292,16 @@ def _persist_match_turns(cursor, match_id: int, match_data: MatchCreate):
             ))
 
 
+def _sync_board_events_to_rules(match_data: MatchCreate):
+    """Persist board highlight events (steals, Bowser, Chance Time, etc.) into rule_values."""
+    if match_data.board_events is not None:
+        if match_data.rule_values is None:
+            match_data.rule_values = {}
+        match_data.rule_values["board_events"] = [
+            ev.model_dump() for ev in match_data.board_events
+        ]
+
+
 def _rank_board_scores_if_needed(is_board_turn: bool, match_data: MatchCreate):
     """Auto-rank board_turn manual matches by (stars DESC, coins DESC)."""
     if not is_board_turn or not match_data.scores or match_data.turns:
@@ -579,6 +589,7 @@ def get_session(session_id: int):
             "races": races_list,
             "turns": turns_list,
             "bonus_stars": rule_values.get("bonus_stars", []),
+            "board_events": rule_values.get("board_events", []),
         })
 
     # Build standings list
@@ -725,6 +736,7 @@ def update_match(match_id: int, match_data: MatchCreate):
     _sync_scores_from_races(match_data)
     _sync_scores_from_turns(match_data)
     _rank_board_scores_if_needed(is_board_turn, match_data)
+    _sync_board_events_to_rules(match_data)
 
     # Auto-rank Mario Kart matches by score descending
     if (is_mario_kart or match_data.races) and not match_data.turns and match_data.scores:
@@ -800,6 +812,7 @@ def add_match(session_id: int, match_data: MatchCreate):
     _sync_scores_from_races(match_data)
     _sync_scores_from_turns(match_data)
     _rank_board_scores_if_needed(is_board_turn, match_data)
+    _sync_board_events_to_rules(match_data)
 
     # Auto-rank Mario Kart matches by score descending
     if (is_mario_kart or match_data.races) and not match_data.turns and match_data.scores:

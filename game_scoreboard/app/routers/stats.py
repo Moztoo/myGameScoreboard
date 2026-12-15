@@ -214,8 +214,12 @@ def get_board_analytics(game_id: Optional[str] = None, include_practice: bool = 
 
     cursor.execute(b_query, b_params)
     boards_map: Dict[str, Any] = {}
+    seen_match_rules: Dict[int, Dict[str, Any]] = {}
+    players_meta: Dict[int, Dict[str, Any]] = {}
     for row in cursor.fetchall():
         rules = json.loads(row["rule_values_json"] or "{}")
+        if row["match_id"] not in seen_match_rules:
+            seen_match_rules[row["match_id"]] = rules
         metrics = json.loads(row["metrics_json"] or "{}")
         board_name = rules.get("tablero") or "Tablero General"
         if board_name not in boards_map:
@@ -228,6 +232,12 @@ def get_board_analytics(game_id: Optional[str] = None, include_practice: bool = 
         b_entry["match_ids"].add(row["match_id"])
 
         pid = row["player_id"]
+        if pid not in players_meta:
+            players_meta[pid] = {
+                "player_id": pid,
+                "nickname": row["player_nickname"] or row["player_name"],
+                "color_hex": row["color_hex"] or "#6366f1",
+            }
         if pid not in b_entry["players"]:
             b_entry["players"][pid] = {
                 "player_id": pid,
@@ -402,6 +412,102 @@ def get_board_analytics(game_id: Optional[str] = None, include_practice: bool = 
     cursor.execute(mg_query, mg_params)
     top_minigames = [{"name": r["minigame_name"], "count": r["cnt"]} for r in cursor.fetchall()]
 
+    # 4. Aggregate manual/highlight board events (steals, Bowser, Chance Time, losses)
+    chaos_by_player: Dict[int, Dict[str, Any]] = {}
+    steal_pairs_map: Dict[tuple, Dict[str, Any]] = {}
+    total_board_events = 0
+
+    def _ensure_chaos_player(pid_val: Optional[int]) -> Optional[Dict[str, Any]]:
+        if pid_val is None:
+            return None
+        if pid_val not in chaos_by_player:
+            pmeta = players_meta.get(pid_val, {})
+            chaos_by_player[pid_val] = {
+                "player_id": pid_val,
+                "nickname": pmeta.get("nickname", f"Jugador #{pid_val}"),
+                "color_hex": pmeta.get("color_hex", "#6366f1"),
+                "stars_stolen": 0,
+                "stars_stolen_from": 0,
+                "coins_stolen": 0,
+                "stars_lost_bowser": 0,
+                "stars_lost_chance": 0,
+                "stars_lost_other": 0,
+                "total_stars_lost": 0,
+            }
+        return chaos_by_player[pid_val]
+
+    for rules in seen_match_rules.values():
+        for bev in (rules.get("board_events") or []):
+            if not isinstance(bev, dict):
+                continue
+            etype = (bev.get("event_type") or "").strip()
+            pid = bev.get("player_id")
+            tid = bev.get("target_player_id")
+            stars_cnt = max(0, int(bev.get("stars") or 0))
+            coins_cnt = max(0, int(bev.get("coins") or 0))
+            if not etype or pid is None:
+                continue
+            total_board_events += 1
+            actor = _ensure_chaos_player(pid)
+            target = _ensure_chaos_player(tid)
+
+            if etype == "steal_star":
+                amt = stars_cnt if stars_cnt > 0 else 1
+                if actor:
+                    actor["stars_stolen"] += amt
+                if target:
+                    target["stars_stolen_from"] += amt
+                if tid is not None:
+                    pair_key = (pid, tid)
+                    if pair_key not in steal_pairs_map:
+                        steal_pairs_map[pair_key] = {
+                            "thief_id": pid,
+                            "thief_name": actor["nickname"] if actor else f"#{pid}",
+                            "thief_color": actor["color_hex"] if actor else "#6366f1",
+                            "victim_id": tid,
+                            "victim_name": target["nickname"] if target else f"#{tid}",
+                            "victim_color": target["color_hex"] if target else "#6366f1",
+                            "stars": 0,
+                            "coins": 0,
+                        }
+                    steal_pairs_map[pair_key]["stars"] += amt
+            elif etype == "steal_coins":
+                amt_c = coins_cnt if coins_cnt > 0 else 10
+                if actor:
+                    actor["coins_stolen"] += amt_c
+                if tid is not None:
+                    pair_key = (pid, tid)
+                    if pair_key not in steal_pairs_map:
+                        steal_pairs_map[pair_key] = {
+                            "thief_id": pid,
+                            "thief_name": actor["nickname"] if actor else f"#{pid}",
+                            "thief_color": actor["color_hex"] if actor else "#6366f1",
+                            "victim_id": tid,
+                            "victim_name": target["nickname"] if target else f"#{tid}",
+                            "victim_color": target["color_hex"] if target else "#6366f1",
+                            "stars": 0,
+                            "coins": 0,
+                        }
+                    steal_pairs_map[pair_key]["coins"] += amt_c
+            elif etype == "bowser":
+                if actor:
+                    actor["stars_lost_bowser"] += stars_cnt
+                    actor["total_stars_lost"] += stars_cnt
+            elif etype == "chance_time":
+                if actor:
+                    actor["stars_lost_chance"] += stars_cnt
+                    actor["total_stars_lost"] += stars_cnt
+            elif etype in ("loss_star", "other"):
+                if actor:
+                    actor["stars_lost_other"] += stars_cnt
+                    actor["total_stars_lost"] += stars_cnt
+
+    steal_pairs = sorted(steal_pairs_map.values(), key=lambda x: (-x["stars"], -x["coins"]))
+    player_chaos_stats = sorted(
+        chaos_by_player.values(),
+        key=lambda x: (-x["stars_stolen"], -x["total_stars_lost"], -x["stars_stolen_from"]),
+    )
+
     conn.close()
     return {
         "boards": board_stats,
@@ -410,6 +516,11 @@ def get_board_analytics(game_id: Optional[str] = None, include_practice: bool = 
         "top_items_used": top_items_used,
         "top_minigames": top_minigames,
         "total_turn_events": total_events,
+        "board_events_summary": {
+            "total_events": total_board_events,
+            "steal_pairs": steal_pairs,
+            "player_chaos_stats": player_chaos_stats,
+        },
     }
 
 
