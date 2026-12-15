@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.3] - 2026-12-14
+### 🏁 Marcador Final Directo y Eventos Destacados en Mario Party
+- **Registro rápido por marcador final:** Al registrar una partida de Mario Party, ahora se muestra directamente la tabla de **⭐ Estrellas**, **🪙 Monedas** y **Personaje** con auto-ranking automático, dejando el modo turno a turno como opción secundaria.
+- **Eventos Destacados (Robos, Bowser, Chance Time):** Se añadió un constructor rápido para registrar quién le robó estrellas o monedas a quién y quién perdió estrellas en Bowser, Chance Time u otros eventos, con resumen en las tarjetas de partida y en las analíticas del tablero.
+
+---
+
 ## [1.8.2] - 2026-12-14
 ### 🔑 Puertas Cerradas con Llave Esqueleto y Más Rutas en los 12 Tableros
 - **Más bifurcaciones y atajos:** Se añadieron rutas secundarias y atajos adicionales en todos los tableros de *Superstars* y *Jamboree*.
