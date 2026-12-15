@@ -3155,11 +3155,23 @@ function toggleBoardMapMoveMode(mode) {
   renderBoardSmartMap();
 }
 
+function _playerHasSkeletonKey(turnIdx, playerIdx, playerId, ev = null) {
+  const inv = recomputeBoardInventories(turnIdx, playerIdx);
+  const backpack = inv[playerId] || [];
+  if (backpack.includes('Llave Esqueleto')) return true;
+  if (ev && ev.item_used === 'Llave Esqueleto') return true;
+  return false;
+}
+
 function _applyPathToActiveEvent(pathObj) {
   const { ev, turn } = _getActiveBoardPlayerAndEvent();
   if (!ev || !pathObj) return;
   ev.turn_stages.dest_node_id = pathObj.destNodeId;
   ev.turn_stages.detected_pass_events = pathObj.passedEvents || [];
+  ev.turn_stages.used_key = Boolean(pathObj.usedKey);
+  if (pathObj.usedKey && !ev.item_used) {
+    ev.item_used = 'Llave Esqueleto';
+  }
 
   // Auto-set final space type & default coins based on the node landed on
   const destType = pathObj.destNode?.type;
@@ -3181,7 +3193,8 @@ function _autoEvaluateBoardMapForActiveDice() {
 
   const prePos = recomputeBoardMapPositions(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot);
   const startNodeId = prePos[player.id] || boardCaptureState.boardGraph.startNodeId;
-  const paths = computeReachablePaths(boardCaptureState.boardGraph, startNodeId, ev.dice_roll, boardCaptureState.starNodeId);
+  const hasKey = _playerHasSkeletonKey(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot, player.id, ev);
+  const paths = computeReachablePaths(boardCaptureState.boardGraph, startNodeId, ev.dice_roll, boardCaptureState.starNodeId, hasKey);
 
   if (paths.length === 1) {
     _applyPathToActiveEvent(paths[0]);
@@ -3201,7 +3214,8 @@ function selectBoardReachablePath(destNodeId) {
 
   const prePos = recomputeBoardMapPositions(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot);
   const startNodeId = prePos[player.id] || boardCaptureState.boardGraph.startNodeId;
-  const paths = computeReachablePaths(boardCaptureState.boardGraph, startNodeId, ev.dice_roll, boardCaptureState.starNodeId);
+  const hasKey = _playerHasSkeletonKey(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot, player.id, ev);
+  const paths = computeReachablePaths(boardCaptureState.boardGraph, startNodeId, ev.dice_roll, boardCaptureState.starNodeId, hasKey);
   const chosen = paths.find(p => p.destNodeId === destNodeId);
   if (chosen) {
     _applyPathToActiveEvent(chosen);
@@ -3323,8 +3337,12 @@ function renderBoardSmartMap() {
     positions[player.id] = ev.turn_stages.dest_node_id;
   }
 
+  const hasKey = (player && !isMinigame)
+    ? _playerHasSkeletonKey(boardCaptureState.currentTurnIdx, boardCaptureState.activeSlot, player.id, ev)
+    : false;
+
   const reachablePaths = (player && ev && ev.dice_roll > 0)
-    ? computeReachablePaths(graph, preMoveStartId, ev.dice_roll, boardCaptureState.starNodeId)
+    ? computeReachablePaths(graph, preMoveStartId, ev.dice_roll, boardCaptureState.starNodeId, hasKey)
     : [];
 
   svgWrap.innerHTML = renderInteractiveBoardMapSvg(graph, {
@@ -3336,6 +3354,7 @@ function renderBoardSmartMap() {
     reachablePaths,
     selectedPathDestId: ev?.turn_stages?.dest_node_id || null,
     moveMode: boardMapMoveMode,
+    hasSkeletonKey: hasKey,
   });
 
   // Render contextual instructions / junction path selector / detected passing events bar
@@ -3360,7 +3379,8 @@ function renderBoardSmartMap() {
       const sp = BOARD_SPACE_MAP[rp.destNode?.type] || BOARD_SPACE_TYPES[0];
       const sel = ev?.turn_stages?.dest_node_id === rp.destNodeId;
       const passStr = rp.passedEvents.length > 0 ? ` · pasa: ${rp.passedEvents.map(pe => passLabels[pe] || pe).join(', ')}` : '';
-      return `<button type="button" onclick="selectBoardReachablePath('${rp.destNodeId}')" class="px-2.5 py-1 rounded-xl border text-[11px] font-bold transition ${sel ? 'bg-amber-500/25 text-amber-100 border-amber-400 shadow' : 'bg-slate-900 text-slate-200 border-emerald-500/40 hover:border-amber-400'}">Ruta ${idx + 1}: ${sp.emoji} ${sp.label}${passStr}</button>`;
+      const keyStr = rp.usedKey ? ' · 🔑 Puerta' : '';
+      return `<button type="button" onclick="selectBoardReachablePath('${rp.destNodeId}')" class="px-2.5 py-1 rounded-xl border text-[11px] font-bold transition ${sel ? 'bg-amber-500/25 text-amber-100 border-amber-400 shadow' : 'bg-slate-900 text-slate-200 border-emerald-500/40 hover:border-amber-400'}">Ruta ${idx + 1}: ${sp.emoji} ${sp.label}${keyStr}${passStr}</button>`;
     }).join('');
     parts.push(`<div class="space-y-1"><div class="text-[10px] font-bold uppercase text-emerald-300 om-mono">🔀 Bifurcación detectada (elige qué camino tomó):</div><div class="flex flex-wrap gap-1.5">${pathChips}</div></div>`);
   }

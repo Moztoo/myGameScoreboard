@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.2] - 2026-12-14
+### 🔑 Puertas Cerradas con Llave Esqueleto y Más Rutas en los 12 Tableros
+- **Más bifurcaciones y atajos:** Se añadieron rutas secundarias y atajos adicionales en todos los tableros de *Superstars* y *Jamboree*.
+- **Puertas cerradas (`🔒`) y Llave Esqueleto (`🔑`):** Los atajos con puerta aparecen bloqueados (`🔒`) en rojo y solo se habilitan (`🔓`) automáticamente en el buscador de rutas cuando el jugador tiene una **Llave Esqueleto** en su mochila, consumiéndola al elegir ese camino.
+
+---
+
 ## [1.8.1] - 2026-12-14
 ### 🗺️ Mapas con Formas Reales, Flechas de Dirección, Fondo Real y Calibrador de Casillas
 - **Topologías y Terrenos Reales para los 12 Tableros:** Cada tablero de *Superstars* y *Jamboree* ahora tiene su silueta, zonas y rutas características (2 islas y puentes en *Yoshi*, octágono y Rayo Bowser en *Estación Espacial*, pista F1 en *Circuito de Dados*, 3 plantas en *Galerías Arcoíris*, mansión/cementerio en *Tierra del Terror*, foso de lava en *Fortaleza Bowser*, etc.).

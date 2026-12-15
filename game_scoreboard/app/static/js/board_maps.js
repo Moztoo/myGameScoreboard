@@ -135,6 +135,8 @@ function _buildShapedBoard(cfg) {
         next: [nextId],
         pass: ov.pass || [],
         isStarSpot: Boolean(ov.isStarSpot),
+        requiresKey: Boolean((idx === 0 && br.requiresKey) || ov.requiresKey),
+        gateLabel: (idx === 0 && br.gateLabel) ? br.gateLabel : (ov.gateLabel || ''),
       });
     });
 
@@ -212,6 +214,22 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         count: 3,
         overrides: { 1: { type: 'item', pass: ['shop'] } },
       },
+      {
+        fromIdx: 2,
+        toIdx: 10,
+        requiresKey: true,
+        gateLabel: 'Puerta Secreta',
+        waypoints: [[210, 240], [275, 295]],
+        count: 3,
+        overrides: { 1: { type: 'event', pass: ['boo'] }, 2: { type: 'lucky' } },
+      },
+      {
+        fromIdx: 14,
+        toIdx: 22,
+        waypoints: [[670, 240], [725, 295]],
+        count: 3,
+        overrides: { 1: { type: 'vs' } },
+      },
     ],
   }),
 
@@ -256,6 +274,24 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         count: 4,
         overrides: { 2: { type: 'item', pass: ['boo'] } },
       },
+      {
+        fromIdx: 3,
+        toIdx: 12,
+        requiresKey: true,
+        gateLabel: 'Compuerta Espacial',
+        waypoints: [[245, 145], [450, 145]],
+        count: 3,
+        overrides: { 1: { type: 'lucky', pass: ['shop'] } },
+      },
+      {
+        fromIdx: 19,
+        toIdx: 27,
+        requiresKey: true,
+        gateLabel: 'Compuerta Sur',
+        waypoints: [[645, 365], [450, 365]],
+        count: 3,
+        overrides: { 1: { type: 'vs' } },
+      },
     ],
   }),
 
@@ -290,6 +326,22 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         waypoints: [[560, 195], [450, 240], [340, 290]],
         count: 4,
         overrides: { 0: { type: 'bowser' }, 1: { type: 'event', pass: ['boo'] }, 2: { type: 'lucky', isStarSpot: true } },
+      },
+      {
+        fromIdx: 4,
+        toIdx: 15,
+        requiresKey: true,
+        gateLabel: 'Puerta de Glaseado',
+        waypoints: [[335, 220], [450, 175], [565, 220]],
+        count: 3,
+        overrides: { 1: { type: 'item', pass: ['shop'] } },
+      },
+      {
+        fromIdx: 18,
+        toIdx: 2,
+        waypoints: [[545, 340], [450, 355], [355, 340]],
+        count: 3,
+        overrides: { 1: { type: 'vs' } },
       },
     ],
   }),
@@ -331,6 +383,15 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         count: 3,
         overrides: { 1: { type: 'vs' }, 2: { type: 'bowser' } },
       },
+      {
+        fromIdx: 2,
+        toIdx: 11,
+        requiresKey: true,
+        gateLabel: 'Puerta del Bosque',
+        waypoints: [[245, 145], [360, 145]],
+        count: 2,
+        overrides: { 0: { type: 'event', pass: ['boo'] } },
+      },
     ],
   }),
 
@@ -367,6 +428,24 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         count: 4,
         overrides: { 0: { type: 'event', pass: ['boo'] }, 2: { type: 'chance_time', isStarSpot: true }, 3: { type: 'bowser' } },
       },
+      {
+        fromIdx: 3,
+        toIdx: 13,
+        requiresKey: true,
+        gateLabel: 'Reja del Cementerio',
+        waypoints: [[210, 210], [210, 310]],
+        count: 3,
+        overrides: { 1: { type: 'lucky', pass: ['boo'] } },
+      },
+      {
+        fromIdx: 19,
+        toIdx: 28,
+        requiresKey: true,
+        gateLabel: 'Puerta de la Mansión',
+        waypoints: [[680, 210], [680, 315]],
+        count: 3,
+        overrides: { 1: { type: 'item', pass: ['shop'] } },
+      },
     ],
   }),
 
@@ -401,6 +480,22 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         waypoints: [[310, 245], [450, 245], [590, 245]],
         count: 4,
         overrides: { 1: { type: 'lucky', isStarSpot: true } },
+      },
+      {
+        fromIdx: 3,
+        toIdx: 11,
+        requiresKey: true,
+        gateLabel: 'Puerta del Tronco',
+        waypoints: [[225, 195], [225, 295]],
+        count: 3,
+        overrides: { 1: { type: 'item', pass: ['shop'] } },
+      },
+      {
+        fromIdx: 15,
+        toIdx: 25,
+        waypoints: [[670, 195], [670, 295]],
+        count: 3,
+        overrides: { 1: { type: 'event', pass: ['boo'] } },
       },
     ],
   }),
@@ -439,6 +534,22 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         count: 4,
         overrides: { 1: { type: 'vs', isStarSpot: true }, 2: { type: 'lucky', pass: ['shop'] } },
       },
+      {
+        fromIdx: 3,
+        toIdx: 12,
+        requiresKey: true,
+        gateLabel: 'Cueva Secreta',
+        waypoints: [[210, 235], [275, 175]],
+        count: 3,
+        overrides: { 1: { type: 'lucky', pass: ['boo'] } },
+      },
+      {
+        fromIdx: 17,
+        toIdx: 27,
+        waypoints: [[685, 200], [685, 310]],
+        count: 3,
+        overrides: { 1: { type: 'item' } },
+      },
     ],
   }),
 
@@ -474,6 +585,22 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         count: 4,
         overrides: { 0: { type: 'blue', pass: ['shop'] }, 1: { type: 'lucky', isStarSpot: true }, 3: { type: 'item', pass: ['shop'] } },
       },
+      {
+        fromIdx: 4,
+        toIdx: 13,
+        requiresKey: true,
+        gateLabel: 'Acceso VIP',
+        waypoints: [[250, 155], [450, 155]],
+        count: 3,
+        overrides: { 1: { type: 'lucky', pass: ['shop'] } },
+      },
+      {
+        fromIdx: 19,
+        toIdx: 29,
+        waypoints: [[650, 340], [450, 340]],
+        count: 3,
+        overrides: { 1: { type: 'event', pass: ['boo'] } },
+      },
     ],
   }),
 
@@ -506,6 +633,15 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         waypoints: [[470, 215], [420, 275], [350, 325]],
         count: 4,
         overrides: { 0: { type: 'item', pass: ['shop'] }, 1: { type: 'vs', isStarSpot: true } },
+      },
+      {
+        fromIdx: 5,
+        toIdx: 18,
+        requiresKey: true,
+        gateLabel: 'Atajo Pits',
+        waypoints: [[275, 185], [320, 285]],
+        count: 3,
+        overrides: { 1: { type: 'lucky' } },
       },
     ],
   }),
@@ -540,6 +676,15 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         waypoints: [[305, 210], [450, 210], [595, 210]],
         count: 4,
         overrides: { 1: { type: 'bank', isStarSpot: true } },
+      },
+      {
+        fromIdx: 10,
+        toIdx: 26,
+        requiresKey: true,
+        gateLabel: 'Puerta del Saloon',
+        waypoints: [[305, 305], [450, 305], [595, 305]],
+        count: 4,
+        overrides: { 1: { type: 'event', pass: ['boo'] }, 2: { type: 'item', pass: ['shop'] } },
       },
     ],
   }),
@@ -576,6 +721,15 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         count: 3,
         overrides: { 0: { type: 'bowser' }, 1: { type: 'lucky', isStarSpot: true } },
       },
+      {
+        fromIdx: 4,
+        toIdx: 14,
+        requiresKey: true,
+        gateLabel: 'Puerta del Castillo',
+        waypoints: [[260, 260], [345, 175]],
+        count: 3,
+        overrides: { 1: { type: 'item', pass: ['shop'] } },
+      },
     ],
   }),
 
@@ -609,6 +763,22 @@ const MARIO_PARTY_BOARD_GRAPHS = {
         waypoints: [[330, 250], [450, 250], [570, 250]],
         count: 4,
         overrides: { 0: { type: 'bowser' }, 1: { type: 'chance_time', isStarSpot: true }, 3: { type: 'bowser' } },
+      },
+      {
+        fromIdx: 4,
+        toIdx: 14,
+        requiresKey: true,
+        gateLabel: 'Puerta de Lava',
+        waypoints: [[265, 155], [450, 155]],
+        count: 3,
+        overrides: { 1: { type: 'item', pass: ['shop'] } },
+      },
+      {
+        fromIdx: 20,
+        toIdx: 29,
+        waypoints: [[635, 345], [450, 345]],
+        count: 3,
+        overrides: { 1: { type: 'vs', pass: ['boo'] } },
       },
     ],
   }),
@@ -645,7 +815,7 @@ function getBoardGraph(boardName) {
 // =============================================================================
 // GRAPH PATHFINDING ENGINE (EXACT K-STEP REACHABLE LANDINGS + PASSING EVENTS)
 // =============================================================================
-function computeReachablePaths(graph, startNodeId, steps, starNodeId = null) {
+function computeReachablePaths(graph, startNodeId, steps, starNodeId = null, hasSkeletonKey = false) {
   if (!graph || !steps || steps <= 0) return [];
   const nodeMap = Object.fromEntries(graph.nodes.map(n => [n.id, n]));
   const startNode = nodeMap[startNodeId] || nodeMap[graph.startNodeId];
@@ -653,7 +823,7 @@ function computeReachablePaths(graph, startNodeId, steps, starNodeId = null) {
 
   const resultsByDest = {};
 
-  function dfs(currId, remaining, pathNodes, passedEvents) {
+  function dfs(currId, remaining, pathNodes, passedEvents, usedKey) {
     if (remaining === 0) {
       const destNode = nodeMap[currId];
       if (!resultsByDest[currId]) {
@@ -662,6 +832,7 @@ function computeReachablePaths(graph, startNodeId, steps, starNodeId = null) {
           destNode,
           pathNodes: [...pathNodes],
           passedEvents: Array.from(passedEvents),
+          usedKey,
         };
       }
       return;
@@ -673,16 +844,19 @@ function computeReachablePaths(graph, startNodeId, steps, starNodeId = null) {
     for (const nextId of curr.next) {
       const nextNode = nodeMap[nextId];
       if (!nextNode) continue;
+      if (nextNode.requiresKey && !hasSkeletonKey) {
+        continue; // Door is locked without Skeleton Key
+      }
       const nextPassed = new Set(passedEvents);
       (nextNode.pass || []).forEach(ev => nextPassed.add(ev));
       if (starNodeId && nextId === starNodeId) {
         nextPassed.add('star');
       }
-      dfs(nextId, remaining - 1, [...pathNodes, nextId], nextPassed);
+      dfs(nextId, remaining - 1, [...pathNodes, nextId], nextPassed, usedKey || Boolean(nextNode.requiresKey));
     }
   }
 
-  dfs(startNode.id, Math.min(steps, 35), [startNode.id], new Set());
+  dfs(startNode.id, Math.min(steps, 35), [startNode.id], new Set(), false);
   return Object.values(resultsByDest);
 }
 
@@ -699,6 +873,7 @@ function renderInteractiveBoardMapSvg(graph, options = {}) {
     reachablePaths = [],
     selectedPathDestId = null,
     moveMode = null, // null | 'move_player' | 'move_star' | 'edit_nodes'
+    hasSkeletonKey = false,
   } = options;
 
   const nodeMap = Object.fromEntries(graph.nodes.map(n => [n.id, n]));
@@ -712,20 +887,41 @@ function renderInteractiveBoardMapSvg(graph, options = {}) {
 
   // 1. Directional edges shortened slightly so arrowhead sits cleanly before target circle
   const edgesSvg = [];
+  const gatesSvg = [];
   graph.nodes.forEach(n => {
     (n.next || []).forEach(tid => {
       const target = nodeMap[tid];
       if (!target) return;
       const isHighlighted = highlightedPathNodes.has(n.id) && highlightedPathNodes.has(tid);
+      const isLockedEdge = Boolean(target.requiresKey);
       const dx = target.x - n.x;
       const dy = target.y - n.y;
       const dist = Math.hypot(dx, dy) || 1;
       const shrink = Math.min(14, dist * 0.35);
       const x2 = target.x - (dx / dist) * shrink;
       const y2 = target.y - (dy / dist) * shrink;
+      const strokeColor = isHighlighted
+        ? '#fbbf24'
+        : isLockedEdge
+          ? (hasSkeletonKey ? 'rgba(52,211,153,0.75)' : 'rgba(248,113,113,0.55)')
+          : 'rgba(226,232,240,0.45)';
+      const dashAttr = isLockedEdge && !isHighlighted ? 'stroke-dasharray="5 4"' : '';
+
       edgesSvg.push(
-        `<line x1="${n.x}" y1="${n.y}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${isHighlighted ? '#fbbf24' : 'rgba(226,232,240,0.45)'}" stroke-width="${isHighlighted ? 5 : 2.5}" stroke-linecap="round" marker-end="${isHighlighted ? 'url(#board-arrow-gold)' : 'url(#board-arrow)'}" />`
+        `<line x1="${n.x}" y1="${n.y}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${strokeColor}" stroke-width="${isHighlighted ? 5 : 2.5}" stroke-linecap="round" ${dashAttr} marker-end="${isHighlighted ? 'url(#board-arrow-gold)' : 'url(#board-arrow)'}" />`
       );
+
+      if (isLockedEdge) {
+        const mx = (n.x + target.x) / 2;
+        const my = (n.y + target.y) / 2;
+        gatesSvg.push(`
+          <g pointer-events="none">
+            <title>${target.gateLabel || 'Puerta Cerrada'} (${hasSkeletonKey ? 'Puedes abrir con tu Llave Esqueleto 🔑' : 'Requiere Llave Esqueleto 🔑'})</title>
+            <rect x="${mx - 12}" y="${my - 10}" width="24" height="18" rx="5" fill="#0f172a" stroke="${hasSkeletonKey ? '#34d399' : '#f87171'}" stroke-width="1.5"/>
+            <text x="${mx}" y="${my + 3}" text-anchor="middle" font-size="11">${hasSkeletonKey ? '🔓' : '🔒'}</text>
+          </g>
+        `);
+      }
     });
   });
 
@@ -817,6 +1013,7 @@ function renderInteractiveBoardMapSvg(graph, options = {}) {
         </defs>
         ${bgLayer}
         ${edgesSvg.join('')}
+        ${gatesSvg.join('')}
         ${nodesSvg}
         ${tokensSvg}
       </svg>
@@ -833,6 +1030,7 @@ function renderInteractiveBoardMapSvg(graph, options = {}) {
       <span>🛍️ Tienda</span>
       <span>🏦 Banco</span>
       <span>👻 Boo</span>
+      <span>🔒 Puerta (🔑)</span>
       <span>⭐ Estrella</span>
     </div>
   `;
