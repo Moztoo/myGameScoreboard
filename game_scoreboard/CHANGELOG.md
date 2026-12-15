@@ -2,6 +2,14 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.1] - 2026-12-14
+### 🗺️ Mapas con Formas Reales, Flechas de Dirección, Fondo Real y Calibrador de Casillas
+- **Topologías y Terrenos Reales para los 12 Tableros:** Cada tablero de *Superstars* y *Jamboree* ahora tiene su silueta, zonas y rutas características (2 islas y puentes en *Yoshi*, octágono y Rayo Bowser en *Estación Espacial*, pista F1 en *Circuito de Dados*, 3 plantas en *Galerías Arcoíris*, mansión/cementerio en *Tierra del Terror*, foso de lava en *Fortaleza Bowser*, etc.).
+- **Flechas direccionales, tooltips y leyenda:** Cada conexión muestra flechas de dirección para distinguir al instante el sentido de avance, etiqueta `INICIO` y leyenda compacta al pie del mapa.
+- **Imagen Real de Fondo + Calibrador Visual (`🖼️ Fondo Real` / `🛠️ Ajustar Casillas`):** Sube una imagen real de cualquier tablero (persistida en `/data/board_maps`) y arrastra las casillas del grafo encima para alinearlas con precisión.
+
+---
+
 ## [1.8.0] - 2026-12-14
 ### 🗺️ Mapa Inteligente Interactivo con Grafo de Casillas (12 Tableros)
 - **Motor de Grafo Interactivo (`board_maps.js`):** Mapa SVG interactivo para los **5 tableros de Mario Party Superstars** y los **7 tableros de Super Mario Party Jamboree**, con fichas en vivo usando el retrato de cada personaje, marcador de **⭐ Estrella actual** y puntos de referencia (`🛍️ Tienda`, `🏦 Banco`, `👻 Boo`).

@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from database import init_db, AVATARS_DIR
+from database import init_db, AVATARS_DIR, BOARD_MAPS_DIR
 from routers import games, players, sessions, stats, backup, settings
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Game Scoreboard Add-on",
     description="Scoreboard nativo de videojuegos para Home Assistant",
-    version="1.8.0",
+    version="1.8.1",
     lifespan=lifespan
 )
 
@@ -44,8 +44,9 @@ app.include_router(stats.router)
 app.include_router(backup.router)
 app.include_router(settings.router)
 
-# Ensure avatar and static directories
+# Ensure avatar, board_maps and static directories
 AVATARS_DIR.mkdir(parents=True, exist_ok=True)
+BOARD_MAPS_DIR.mkdir(parents=True, exist_ok=True)
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -56,6 +57,15 @@ async def serve_avatar(filename: str):
     if file_path.exists() and file_path.is_file():
         return FileResponse(str(file_path))
     return HTMLResponse(status_code=404, content="Avatar not found")
+
+
+# Serve custom board map background images
+@app.get("/board-maps/{filename}")
+async def serve_board_map_image(filename: str):
+    file_path = BOARD_MAPS_DIR / filename
+    if file_path.exists() and file_path.is_file():
+        return FileResponse(str(file_path))
+    return HTMLResponse(status_code=404, content="Board map image not found")
 
 
 @app.get("/api/changelog")
@@ -121,6 +131,6 @@ async def serve_spa_root(request: Request):
 @app.get("/{full_path:path}", response_class=HTMLResponse)
 async def catch_all_spa(request: Request, full_path: str):
     """Catch-all for SPA navigation."""
-    if full_path.startswith("api/") or full_path.startswith("static/") or full_path.startswith("avatars/"):
+    if full_path.startswith("api/") or full_path.startswith("static/") or full_path.startswith("avatars/") or full_path.startswith("board-maps/"):
         return HTMLResponse(status_code=404, content="Not found")
     return await serve_spa_root(request)

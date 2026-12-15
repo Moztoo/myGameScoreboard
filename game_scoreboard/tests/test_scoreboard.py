@@ -551,8 +551,8 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.8.0"
-    assert "1.8.0" in cl_data["changelog"]
+    assert cl_data["version"] == "1.8.1"
+    assert "1.8.1" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
     assert char_icon.status_code == 200
@@ -1304,3 +1304,42 @@ def test_mario_party_vs_and_bowser_multi_player_deltas():
     assert by_pid[p1["id"]]["metrics"]["coins"] == 5
     assert by_pid[p2["id"]]["metrics"]["coins"] == 15
     assert by_pid[p2["id"]]["rank_position"] == 1
+
+
+def test_board_map_custom_background_and_node_calibration():
+    """Verify uploading a real board background image, saving calibrated node coords, serving, and deleting."""
+    fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    up_res = client.post(
+        "/api/games/board-maps/yoshi_island/background",
+        files={"file": ("yoshi.png", io.BytesIO(fake_png), "image/png")},
+    )
+    assert up_res.status_code == 200
+    bg_url = up_res.json()["background_url"]
+    assert bg_url == "board-maps/bg_yoshi_island.png"
+
+    # Serve the uploaded image
+    img_res = client.get(f"/{bg_url}")
+    assert img_res.status_code == 200
+    assert img_res.content == fake_png
+
+    # Save calibrated node coordinates
+    nodes_res = client.put(
+        "/api/games/board-maps/yoshi_island/nodes",
+        json={"nodes": {"n0": {"x": 180, "y": 410}, "n1": {"x": 120, "y": 330}}},
+    )
+    assert nodes_res.status_code == 200
+    assert nodes_res.json()["count"] == 2
+
+    # Fetch combined custom board metadata
+    meta_res = client.get("/api/games/board-maps/custom")
+    assert meta_res.status_code == 200
+    meta = meta_res.json()
+    assert meta["yoshi_island"]["background_url"] == bg_url
+    assert meta["yoshi_island"]["nodes"]["n0"] == {"x": 180, "y": 410}
+
+    # Delete background image
+    del_res = client.delete("/api/games/board-maps/yoshi_island/background")
+    assert del_res.status_code == 200
+    assert client.get(f"/{bg_url}").status_code == 404
+    meta_after = client.get("/api/games/board-maps/custom").json()
+    assert "background_url" not in meta_after.get("yoshi_island", {})

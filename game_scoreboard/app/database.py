@@ -11,6 +11,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", BASE_DIR.parent / "data"))
 DB_PATH = DATA_DIR / "scoreboard.db"
 AVATARS_DIR = DATA_DIR / "avatars"
+BOARD_MAPS_DIR = DATA_DIR / "board_maps"
 DEFAULT_GAMES_PATH = BASE_DIR / "default_games.yaml"
 
 
@@ -49,9 +50,10 @@ def get_match_race_count(rule_values: Any, match_type: str = "", recorded_races_
 
 
 def ensure_directories():
-    """Ensure data and avatar directories exist."""
+    """Ensure data, avatar, and board maps directories exist."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     AVATARS_DIR.mkdir(parents=True, exist_ok=True)
+    BOARD_MAPS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def get_match_turn_count(rule_values: Any, recorded_turns_count: int = 0) -> int:

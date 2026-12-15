@@ -16,7 +16,7 @@
     }
   </script>
   <!-- Local Critical CSS First -->
-  <link rel="stylesheet" href="static/css/styles.css?v=1.8.0">
+  <link rel="stylesheet" href="static/css/styles.css?v=1.8.1">
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Tailwind CSS CDN -->
@@ -62,7 +62,7 @@
           </button>
           <button type="button" onclick="openChangelogModal()" class="om-pill" title="Ver Registro de Cambios (Changelog)">
             <span>📋</span>
-            <span class="text-indigo-300 font-bold">v1.8.0</span>
+            <span class="text-indigo-300 font-bold">v1.8.1</span>
           </button>
 
           <nav class="hidden md:flex items-center gap-1 ml-1">
@@ -1355,12 +1355,22 @@
             <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300 om-mono flex items-center gap-1.5">
               <span>🗺️</span> <span id="board-map-title-label">Mapa Inteligente del Tablero</span>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <input type="file" id="board-map-bg-input" accept="image/*" onchange="handleBoardMapBgFileChange(this)" class="hidden">
               <button type="button" id="btn-map-move-player" onclick="toggleBoardMapMoveMode('move_player')" class="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-indigo-600/25 border border-slate-700 text-[10px] font-bold text-slate-300 transition" title="Haz clic en cualquier casilla del mapa para teletransportar al jugador actual">
                 📍 Mover Ficha
               </button>
               <button type="button" id="btn-map-move-star" onclick="toggleBoardMapMoveMode('move_star')" class="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-amber-500/25 border border-slate-700 text-[10px] font-bold text-amber-300 transition" title="Haz clic en una casilla para mover la Estrella actual">
                 ⭐ Mover Estrella
+              </button>
+              <button type="button" id="btn-map-upload-bg" onclick="triggerBoardMapBgUpload()" class="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-sky-500/25 border border-slate-700 text-[10px] font-bold text-sky-300 transition" title="Subir imagen real del tablero como fondo">
+                🖼️ Fondo Real
+              </button>
+              <button type="button" id="btn-map-remove-bg" onclick="removeBoardMapBg()" class="hidden px-2 py-0.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/60 border border-rose-500/40 text-[10px] font-bold text-rose-300 transition" title="Quitar imagen de fondo y volver al mapa SVG">
+                ✕ Fondo
+              </button>
+              <button type="button" id="btn-map-edit-nodes" onclick="toggleBoardMapMoveMode('edit_nodes')" class="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-pink-500/25 border border-slate-700 text-[10px] font-bold text-pink-300 transition" title="Arrastra las casillas del grafo para alinearlas con tu mapa real">
+                🛠️ Ajustar Casillas
               </button>
             </div>
           </div>
@@ -2099,7 +2109,7 @@
   <!-- ===================================================================== -->
   <footer class="om-footer-bar">
     <div class="flex items-center gap-2 truncate">
-      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.8.0</span>
+      <span class="font-bold text-indigo-400">OMARCHY SHELL // SCOREBOARD v1.8.1</span>
       <span class="hidden sm:inline text-slate-500">•</span>
       <span id="om-footer-theme-badge" class="hidden sm:inline text-slate-400">Theme: Tokyo Night</span>
     </div>
@@ -2113,8 +2123,8 @@
   </footer>
 
   <!-- JavaScript Code: loaded with relative path supported by <base> -->
-  <script src="static/js/app.js?v=1.8.0"></script>
-  <script src="static/js/board_maps.js?v=1.8.0"></script>
-  <script src="static/js/board_party.js?v=1.8.0"></script>
+  <script src="static/js/app.js?v=1.8.1"></script>
+  <script src="static/js/board_maps.js?v=1.8.1"></script>
+  <script src="static/js/board_party.js?v=1.8.1"></script>
 </body>
 </html>

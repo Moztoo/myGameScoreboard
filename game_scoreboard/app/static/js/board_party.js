@@ -816,8 +816,11 @@ function isPlayerCursedOnTurn(turnIdx, playerId) {
   return false;
 }
 
-function startBoardCaptureMode() {
+async function startBoardCaptureMode() {
   if (!currentRecordingSession) return;
+  if (typeof loadCustomBoardMapsMeta === 'function') {
+    await loadCustomBoardMapsMeta();
+  }
   if (currentSelectedPlayerIds.size === 0) {
     showToast('Selecciona al menos un jugador participante antes de iniciar la captura', 'error');
     return;
@@ -3209,7 +3212,17 @@ function selectBoardReachablePath(destNodeId) {
 function onBoardMapNodeClick(nodeId) {
   if (!boardCaptureState || !boardCaptureState.boardGraph) return;
 
-  if (boardMapMoveMode === 'move_star') {
+  if (boardMapMoveMode === 'edit_nodes') {
+    parts.push(`
+      <div class="px-2.5 py-1.5 rounded-xl bg-pink-500/15 border border-pink-400/50 text-xs text-pink-100 flex flex-wrap items-center justify-between gap-2">
+        <span>🛠️ <strong>Modo Ajustar Casillas:</strong> arrastra cualquier círculo para alinearlo con tu mapa real.</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="resetCalibratedBoardNodes()" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300">↺ Restablecer</button>
+          <button type="button" onclick="saveCalibratedBoardNodes()" class="px-2.5 py-1 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-black shadow">💾 Guardar Posiciones</button>
+        </div>
+      </div>
+    `);
+  } else if (boardMapMoveMode === 'move_star') {
     boardCaptureState.starNodeId = nodeId;
     boardMapMoveMode = null;
     showToast('⭐ Posición de la Estrella actualizada en el mapa', 'success');
@@ -3276,6 +3289,8 @@ function renderBoardSmartMap() {
 
   const btnMoveP = document.getElementById('btn-map-move-player');
   const btnMoveS = document.getElementById('btn-map-move-star');
+  const btnEditN = document.getElementById('btn-map-edit-nodes');
+  const btnRemoveBg = document.getElementById('btn-map-remove-bg');
   if (btnMoveP) {
     btnMoveP.className = boardMapMoveMode === 'move_player'
       ? 'px-2 py-0.5 rounded-lg bg-indigo-600 border border-indigo-400 text-[10px] font-black text-white shadow'
@@ -3285,6 +3300,14 @@ function renderBoardSmartMap() {
     btnMoveS.className = boardMapMoveMode === 'move_star'
       ? 'px-2 py-0.5 rounded-lg bg-amber-500 border border-amber-300 text-[10px] font-black text-slate-950 shadow'
       : 'px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-amber-500/25 border border-slate-700 text-[10px] font-bold text-amber-300 transition';
+  }
+  if (btnEditN) {
+    btnEditN.className = boardMapMoveMode === 'edit_nodes'
+      ? 'px-2 py-0.5 rounded-lg bg-pink-600 border border-pink-400 text-[10px] font-black text-white shadow'
+      : 'px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-pink-500/25 border border-slate-700 text-[10px] font-bold text-pink-300 transition';
+  }
+  if (btnRemoveBg) {
+    btnRemoveBg.classList.toggle('hidden', !graph.customBgUrl);
   }
 
   const isMinigame = boardCaptureState.activeSlot === 'minigame';
@@ -3317,7 +3340,17 @@ function renderBoardSmartMap() {
 
   // Render contextual instructions / junction path selector / detected passing events bar
   const parts = [];
-  if (boardMapMoveMode === 'move_star') {
+  if (boardMapMoveMode === 'edit_nodes') {
+    parts.push(`
+      <div class="px-2.5 py-1.5 rounded-xl bg-pink-500/15 border border-pink-400/50 text-xs text-pink-100 flex flex-wrap items-center justify-between gap-2">
+        <span>🛠️ <strong>Modo Ajustar Casillas:</strong> arrastra cualquier círculo para alinearlo con tu mapa real.</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="resetCalibratedBoardNodes()" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300">↺ Restablecer</button>
+          <button type="button" onclick="saveCalibratedBoardNodes()" class="px-2.5 py-1 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-black shadow">💾 Guardar Posiciones</button>
+        </div>
+      </div>
+    `);
+  } else if (boardMapMoveMode === 'move_star') {
     parts.push(`<div class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200 font-bold">⭐ Modo Mover Estrella: haz clic en cualquier casilla del mapa para ubicar la nueva Estrella.</div>`);
   } else if (boardMapMoveMode === 'move_player') {
     parts.push(`<div class="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/50 text-xs text-indigo-200 font-bold">📍 Modo Mover Ficha: haz clic en cualquier casilla del mapa para colocar a ${player ? (player.nickname || player.name) : 'el jugador'}.</div>`);
@@ -3346,5 +3379,154 @@ function renderBoardSmartMap() {
   }
 
   pathsBar.innerHTML = parts.join('');
+}
+
+// =============================================================================
+// REAL BOARD BACKGROUND UPLOAD & NODE CALIBRATION DRAGGER
+// =============================================================================
+function triggerBoardMapBgUpload() {
+  const inp = document.getElementById('board-map-bg-input');
+  if (inp) {
+    inp.value = '';
+    inp.click();
+  }
+}
+
+async function handleBoardMapBgFileChange(inputEl) {
+  if (!boardCaptureState || !boardCaptureState.boardGraph) return;
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+
+  const boardId = boardCaptureState.boardGraph.id;
+  const fd = new FormData();
+  fd.append('file', file);
+
+  try {
+    const res = await fetch(getApiUrl(`/api/games/board-maps/${encodeURIComponent(boardId)}/background`), {
+      method: 'POST',
+      body: fd,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.detail || 'Error al subir imagen del mapa', 'error');
+      return;
+    }
+    const data = await res.json();
+    if (!CUSTOM_BOARD_MAPS_META[boardId]) CUSTOM_BOARD_MAPS_META[boardId] = {};
+    CUSTOM_BOARD_MAPS_META[boardId].background_url = data.background_url;
+    boardCaptureState.boardGraph.customBgUrl = data.background_url;
+    showToast('🖼️ Fondo real del tablero guardado. Usa "🛠️ Ajustar Casillas" si deseas alinear nodos.', 'success');
+    renderBoardSmartMap();
+  } catch (err) {
+    showToast('Error de conexión al subir imagen', 'error');
+  }
+}
+
+async function removeBoardMapBg() {
+  if (!boardCaptureState || !boardCaptureState.boardGraph) return;
+  const boardId = boardCaptureState.boardGraph.id;
+  try {
+    const res = await fetch(getApiUrl(`/api/games/board-maps/${encodeURIComponent(boardId)}/background`), {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      if (CUSTOM_BOARD_MAPS_META[boardId]) delete CUSTOM_BOARD_MAPS_META[boardId].background_url;
+      boardCaptureState.boardGraph.customBgUrl = null;
+      showToast('Mapa restaurado a terreno SVG', 'success');
+      renderBoardSmartMap();
+    }
+  } catch (err) {
+    showToast('Error al quitar imagen de fondo', 'error');
+  }
+}
+
+let _draggingBoardNodeId = null;
+
+function _clientToSvgCoords(svgEl, clientX, clientY) {
+  const rect = svgEl.getBoundingClientRect();
+  const vb = svgEl.viewBox.baseVal;
+  const x = ((clientX - rect.left) / rect.width) * vb.width;
+  const y = ((clientY - rect.top) / rect.height) * vb.height;
+  return {
+    x: Math.round(Math.max(18, Math.min(vb.width - 18, x))),
+    y: Math.round(Math.max(18, Math.min(vb.height - 18, y))),
+  };
+}
+
+function onBoardNodeDragStart(evt, nodeId) {
+  if (boardMapMoveMode !== 'edit_nodes' || !boardCaptureState?.boardGraph) return;
+  evt.preventDefault();
+  _draggingBoardNodeId = nodeId;
+
+  const onMove = (e) => {
+    if (!_draggingBoardNodeId) return;
+    const svg = document.getElementById('board-interactive-svg');
+    if (!svg) return;
+    const pt = e.touches ? e.touches[0] : e;
+    const coords = _clientToSvgCoords(svg, pt.clientX, pt.clientY);
+    const node = boardCaptureState.boardGraph.nodes.find(n => n.id === _draggingBoardNodeId);
+    if (node) {
+      node.x = coords.x;
+      node.y = coords.y;
+      renderBoardSmartMap();
+    }
+  };
+
+  const onUp = () => {
+    _draggingBoardNodeId = null;
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    window.removeEventListener('touchmove', onMove);
+    window.removeEventListener('touchend', onUp);
+  };
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  window.addEventListener('touchmove', onMove, { passive: false });
+  window.addEventListener('touchend', onUp);
+}
+
+async function saveCalibratedBoardNodes() {
+  if (!boardCaptureState?.boardGraph) return;
+  const graph = boardCaptureState.boardGraph;
+  const nodesMap = {};
+  graph.nodes.forEach(n => { nodesMap[n.id] = { x: n.x, y: n.y }; });
+
+  try {
+    const res = await fetch(getApiUrl(`/api/games/board-maps/${encodeURIComponent(graph.id)}/nodes`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodes: nodesMap }),
+    });
+    if (res.ok) {
+      if (!CUSTOM_BOARD_MAPS_META[graph.id]) CUSTOM_BOARD_MAPS_META[graph.id] = {};
+      CUSTOM_BOARD_MAPS_META[graph.id].nodes = nodesMap;
+      boardMapMoveMode = null;
+      showToast('💾 Posiciones de casillas guardadas', 'success');
+      renderBoardSmartMap();
+    } else {
+      showToast('Error al guardar posiciones', 'error');
+    }
+  } catch (err) {
+    showToast('Error de conexión al guardar posiciones', 'error');
+  }
+}
+
+async function resetCalibratedBoardNodes() {
+  if (!boardCaptureState?.boardGraph) return;
+  const boardId = boardCaptureState.boardGraph.id;
+  try {
+    await fetch(getApiUrl(`/api/games/board-maps/${encodeURIComponent(boardId)}/nodes`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodes: {} }),
+    });
+    if (CUSTOM_BOARD_MAPS_META[boardId]) delete CUSTOM_BOARD_MAPS_META[boardId].nodes;
+    boardCaptureState.boardGraph = getBoardGraph(boardCaptureState.boardGraph.name);
+    showToast('↺ Casillas restablecidas al diseño original', 'success');
+    renderBoardSmartMap();
+  } catch (err) {
+    showToast('Error al restablecer casillas', 'error');
+  }
 }
 
