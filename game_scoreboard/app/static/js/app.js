@@ -2860,10 +2860,12 @@ function showMatchModalStep(stepName) {
   const sConfig = document.getElementById('match-step-config');
   const sCapture = document.getElementById('match-step-capture');
   const sBoardCapture = document.getElementById('match-step-board-capture');
+  const sBoardFinal = document.getElementById('match-step-board-final');
   const sFinished = document.getElementById('match-step-finished');
   if (sConfig) sConfig.classList.toggle('hidden', stepName !== 'config');
   if (sCapture) sCapture.classList.toggle('hidden', stepName !== 'capture');
   if (sBoardCapture) sBoardCapture.classList.toggle('hidden', stepName !== 'board_capture');
+  if (sBoardFinal) sBoardFinal.classList.toggle('hidden', stepName !== 'board_final');
   if (sFinished) sFinished.classList.toggle('hidden', stepName !== 'finished');
 }
 
@@ -2878,6 +2880,10 @@ function toggleManualScoreTable(forceState = null) {
   const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame);
   const coinsCols = document.querySelectorAll('.board-coins-col');
   coinsCols.forEach(c => c.classList.toggle('hidden', !(isBoard && showManualScoresInConfig)));
+  const saveBtn = document.getElementById('btn-save-match');
+  if (saveBtn && isBoard) {
+    saveBtn.classList.toggle('hidden', !showManualScoresInConfig);
+  }
   const btn = document.getElementById('btn-toggle-manual-scores');
   if (btn) {
     btn.textContent = showManualScoresInConfig
@@ -3353,29 +3359,26 @@ async function prepareMatchModalBase(session, initialMatchType = null, initialRu
   showMatchModalStep('config');
 
   const captureBtn = document.getElementById('btn-start-capture-mode');
+  const boardTurnsBtn = document.getElementById('btn-start-board-turns');
   const saveBtn = document.getElementById('btn-save-match');
   const isBoard = typeof isBoardTurnGame === 'function' && isBoardTurnGame(game);
+  if (boardTurnsBtn) {
+    boardTurnsBtn.classList.toggle('hidden', !isBoard);
+  }
   if (captureBtn) {
+    captureBtn.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition';
+    captureBtn.classList.remove('hidden');
     if (isBoard) {
-      captureBtn.innerHTML = `<span>🎲</span> Modo Turno a Turno (Avanzado)`;
-      captureBtn.className = 'px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition';
-      captureBtn.classList.remove('hidden');
+      captureBtn.innerHTML = `<span>🏁</span> Capturar Marcador Final →`;
     } else if (isMarioKartGame(game) || game.game_mode === 'racing') {
       captureBtn.innerHTML = `<span>🎮</span> Iniciar Modo Captura (Carrera por Carrera) →`;
-      captureBtn.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition';
-      captureBtn.classList.remove('hidden');
     } else {
       captureBtn.innerHTML = `<span>🎮</span> Iniciar Modo Captura →`;
-      captureBtn.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition';
-      captureBtn.classList.remove('hidden');
     }
   }
   if (saveBtn) {
-    if (isBoard) {
-      saveBtn.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition';
-    } else {
-      saveBtn.className = 'px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold transition';
-    }
+    saveBtn.className = 'px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold transition';
+    saveBtn.classList.toggle('hidden', isBoard && !showManualScoresInConfig);
   }
 
   return game;
@@ -3395,8 +3398,9 @@ async function openRecordMatchModal(sessionId) {
     document.getElementById('match-modal-subtitle').textContent = `Juego: ${game.name} · ${session.title}`;
     document.getElementById('btn-save-match').textContent = isBoard ? '💾 Guardar Marcador Final' : '💾 Guardar Puntaje Manual';
 
-    // Show final scoreboard directly for Mario Party / board_turn; hide by default for Capture Mode games
-    toggleManualScoreTable(isBoard);
+    // Step 1 is always configuration; hide manual score columns by default
+    toggleManualScoreTable(false);
+    window._boardFinalDraftScores = {};
 
     // Select all session players by default
     currentSelectedPlayerIds = new Set(session.players.map(p => p.id));
@@ -3464,7 +3468,14 @@ async function openEditMatchModal(matchId) {
     }
 
     const existingScoresMap = {};
-    match.scores.forEach(sc => { existingScoresMap[sc.player_id] = sc; });
+    window._boardFinalDraftScores = {};
+    match.scores.forEach(sc => {
+      existingScoresMap[sc.player_id] = sc;
+      window._boardFinalDraftScores[sc.player_id] = {
+        stars: sc.metrics?.stars ?? sc.score ?? 0,
+        coins: sc.metrics?.coins ?? 0,
+      };
+    });
 
     if (typeof initMatchBoardEventsDraft === 'function') {
       initMatchBoardEventsDraft(match.board_events || match.rule_values?.board_events || []);
@@ -3535,8 +3546,8 @@ function computeAutoTracksForConfig(matchType, ruleValues, totalRaces) {
 
 function startCaptureMode() {
   if (!currentRecordingSession) return;
-  if (typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame) && typeof startBoardCaptureMode === 'function') {
-    startBoardCaptureMode();
+  if (typeof isBoardTurnGame === 'function' && isBoardTurnGame(currentMatchGame) && typeof startBoardFinalCapture === 'function') {
+    startBoardFinalCapture();
     return;
   }
   if (currentSelectedPlayerIds.size === 0) {

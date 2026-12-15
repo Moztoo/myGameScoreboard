@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.4] - 2026-12-14
+### 🧭 Flujo en 2 Pasos para Mario Party (Configurar → Capturar Marcador y Eventos)
+- **Paso 1 (Configuración):** Se selecciona tipo de partida, tablero, reglas, participantes y personajes.
+- **Paso 2 (`🏁 Capturar Marcador Final →`):** Pantalla dedicada para capturar **⭐ Estrellas**, **🪙 Monedas** (con auto-ranking) y los **⚡ Eventos Destacados** (robos de estrellas/monedas, Bowser, Chance Time y otras pérdidas).
+
+---
+
 ## [1.8.3] - 2026-12-14
 ### 🏁 Marcador Final Directo y Eventos Destacados en Mario Party
 - **Registro rápido por marcador final:** Al registrar una partida de Mario Party, ahora se muestra directamente la tabla de **⭐ Estrellas**, **🪙 Monedas** y **Personaje** con auto-ranking automático, dejando el modo turno a turno como opción secundaria.

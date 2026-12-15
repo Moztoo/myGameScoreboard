@@ -3806,4 +3806,174 @@ function formatBoardEventBadgeHtml(ev, playersById = {}) {
   return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] ${meta.cls}">${meta.emoji} ${desc}${noteText}</span>`;
 }
 
+function startBoardFinalCapture() {
+  if (!currentRecordingSession || !currentMatchGame) return;
+  if (!currentSelectedPlayerIds || currentSelectedPlayerIds.size === 0) {
+    showToast('Selecciona al menos un jugador participante antes de continuar', 'error');
+    return;
+  }
+
+  const matchType = document.getElementById('match-type-select')?.value || 'Partida Regular';
+  const boardRule = document.querySelector('[name="rule_tablero"]')?.value || '';
+  const turnsRule = document.querySelector('[name="rule_turnos"]')?.value || '';
+  const summaryParts = [boardRule, turnsRule ? `${turnsRule}` : '', matchType].filter(Boolean);
+  const summaryEl = document.getElementById('board-final-rules-summary');
+  if (summaryEl) summaryEl.textContent = summaryParts.join(' · ');
+
+  const notesConfig = document.getElementById('match-notes')?.value || '';
+  const notesFinalEl = document.getElementById('board-final-notes');
+  if (notesFinalEl) notesFinalEl.value = notesConfig;
+
+  const saveBtn = document.getElementById('btn-save-board-final');
+  if (saveBtn) {
+    saveBtn.innerHTML = currentEditingMatchId
+      ? '<span>💾</span> Actualizar Marcador Final'
+      : '<span>💾</span> Guardar Marcador Final';
+  }
+
+  const draft = window._boardFinalDraftScores || {};
+  const selectedPlayers = currentRecordingSession.players.filter(p => currentSelectedPlayerIds.has(p.id));
+  const tbody = document.getElementById('board-final-scores-body');
+  if (tbody) {
+    tbody.innerHTML = selectedPlayers.map((p, idx) => {
+      const charName = document.querySelector(`[name="metric_${p.id}"]`)?.value || '';
+      const starsVal = draft[p.id]?.stars ?? 0;
+      const coinsVal = draft[p.id]?.coins ?? 0;
+      const portrait = getBoardCharacterPortraitHtml(charName, 'w-8 h-8', p.color_hex);
+
+      return `
+        <tr class="hover:bg-slate-800/20">
+          <td class="py-2.5 px-3">
+            <div class="flex items-center gap-2">
+              ${portrait}
+              <div class="min-w-0">
+                <div class="font-bold text-white text-xs sm:text-sm truncate">${p.nickname || p.name}</div>
+                <div class="text-[10px] text-indigo-300 truncate">${charName || 'Sin personaje'}</div>
+              </div>
+            </div>
+          </td>
+          <td class="py-2.5 px-2">
+            <input type="number" name="bf_rank_${p.id}" value="${idx + 1}" readonly class="w-full text-center bg-slate-900/90 border border-indigo-500/30 rounded-lg px-2 py-1 text-xs text-indigo-300 font-black cursor-default select-none focus:outline-none">
+          </td>
+          <td class="py-2.5 px-2">
+            <input type="number" name="bf_stars_${p.id}" value="${starsVal}" min="0" step="1" oninput="autoRankBoardFinalStep()" class="w-full text-center bg-slate-900 border border-slate-700 focus:border-amber-500 rounded-lg px-2 py-1 text-xs text-yellow-300 font-black">
+          </td>
+          <td class="py-2.5 px-2">
+            <input type="number" name="bf_coins_${p.id}" value="${coinsVal}" min="0" step="1" oninput="autoRankBoardFinalStep()" class="w-full text-center bg-slate-900 border border-slate-700 focus:border-amber-500 rounded-lg px-2 py-1 text-xs text-amber-200 font-bold">
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  autoRankBoardFinalStep();
+  renderMatchBoardEventsConfig();
+  showMatchModalStep('board_final');
+}
+
+function autoRankBoardFinalStep() {
+  if (!currentSelectedPlayerIds) return;
+  if (!window._boardFinalDraftScores) window._boardFinalDraftScores = {};
+
+  const list = [];
+  currentSelectedPlayerIds.forEach(pid => {
+    const starsInp = document.querySelector(`[name="bf_stars_${pid}"]`);
+    const coinsInp = document.querySelector(`[name="bf_coins_${pid}"]`);
+    const stars = starsInp ? (parseInt(starsInp.value, 10) || 0) : 0;
+    const coins = coinsInp ? (parseInt(coinsInp.value, 10) || 0) : 0;
+    window._boardFinalDraftScores[pid] = { stars, coins };
+    list.push({ pid, stars, coins });
+  });
+
+  list.sort((a, b) => (b.stars - a.stars) || (b.coins - a.coins));
+  list.forEach((item, idx) => {
+    const rankInp = document.querySelector(`[name="bf_rank_${item.pid}"]`);
+    if (rankInp) rankInp.value = idx + 1;
+  });
+}
+
+async function saveBoardFinalMatch() {
+  if (!currentRecordingSession) return;
+  const match_type = document.getElementById('match-type-select')?.value || 'Partida Regular';
+  const is_practice = document.getElementById('match-is-practice')?.checked || false;
+  const notes = document.getElementById('board-final-notes')?.value ?? (document.getElementById('match-notes')?.value || '');
+
+  const rule_values = {};
+  document.querySelectorAll('[name^="rule_"]').forEach(inp => {
+    rule_values[inp.name.replace('rule_', '')] = inp.value;
+  });
+
+  const scores = [];
+  currentSelectedPlayerIds.forEach(pid => {
+    const starsInp = document.querySelector(`[name="bf_stars_${pid}"]`);
+    const coinsInp = document.querySelector(`[name="bf_coins_${pid}"]`);
+    const metricInp = document.querySelector(`[name="metric_${pid}"]`);
+    const stars = starsInp ? (parseInt(starsInp.value, 10) || 0) : 0;
+    const coins = coinsInp ? (parseInt(coinsInp.value, 10) || 0) : 0;
+    const metrics = { stars, coins };
+    if (metricInp && metricInp.value) metrics.character = metricInp.value;
+    scores.push({ player_id: pid, score: stars, rank_position: 1, metrics });
+  });
+
+  scores.sort((a, b) => (b.metrics.stars - a.metrics.stars) || (b.metrics.coins - a.metrics.coins));
+  scores.forEach((sc, idx) => { sc.rank_position = idx + 1; });
+
+  const saveBtn = document.getElementById('btn-save-board-final');
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Guardando...';
+  }
+
+  try {
+    const wasEditing = Boolean(currentEditingMatchId);
+    const url = wasEditing
+      ? `/api/sessions/matches/${currentEditingMatchId}`
+      : `/api/sessions/${currentRecordingSession.id}/matches`;
+    const method = wasEditing ? 'PUT' : 'POST';
+
+    const res = await fetch(getApiUrl(url), {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        match_type,
+        rule_values,
+        is_practice,
+        notes,
+        scores,
+        board_events: collectMatchBoardEvents(),
+      }),
+    });
+
+    if (res.ok) {
+      const updatedSession = await res.json();
+      currentRecordingSession = updatedSession;
+      renderSessionDetail(updatedSession);
+      const savedMatch = wasEditing
+        ? updatedSession.matches.find(m => m.id === currentEditingMatchId)
+        : updatedSession.matches[updatedSession.matches.length - 1];
+      currentEditingMatchId = null;
+
+      if (wasEditing) {
+        closeModal('modal-match');
+        showToast('¡Marcador final actualizado!', 'success');
+      } else {
+        showToast(is_practice ? 'Partida de práctica registrada' : '¡Marcador final guardado!', 'success');
+        showFinishedMatchStep(savedMatch, updatedSession);
+      }
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.detail || 'Error al guardar el marcador final', 'error');
+    }
+  } catch (err) {
+    showToast('Error de conexión', 'error');
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = currentEditingMatchId
+        ? '<span>💾</span> Actualizar Marcador Final'
+        : '<span>💾</span> Guardar Marcador Final';
+    }
+  }
+}
+
 
