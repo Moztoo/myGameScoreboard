@@ -2,6 +2,14 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.5] - 2026-12-24
+### ⚖️ Soporte Completo de Empates en Rankings, Métricas y Correos
+- **Ranking de competencia estándar (`1, 1, 3...`):** Al guardar o actualizar partidas (carreras y tablero), los empates en puntos ahora conservan la misma `rank_position` en lugar de asignar 1º y 2º arbitrariamente.
+- **Standings, métricas y correos consistentes:** Las tablas de sesión (`standings.rank`), medallas del podio y tabla de resultados en correos, el contador entero de victorias (`wins`) en `rating_engine` y el detalle de partidas reflejan empates de forma justa.
+- **Reparación automática en arranque:** `init_db()` recalcula y corrige los `rank_position` históricos en partidas de carreras / Mario Kart al iniciar el add-on.
+
+---
+
 ## [1.8.4] - 2026-12-14
 ### 🧭 Flujo en 2 Pasos para Mario Party (Configurar → Capturar Marcador y Eventos)
 - **Paso 1 (Configuración):** Se selecciona tipo de partida, tablero, reglas, participantes y personajes.
