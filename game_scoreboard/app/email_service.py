@@ -1469,19 +1469,27 @@ def render_session_email(
             d_badge = _format_delta_badge(d_info.get("elo_delta"), is_int=True)
             return f'<div style="margin-top:4px; color:#c084fc; font-size:10px; font-weight:700;">Elo {int(round(r_info["skill_elo"]))}{d_badge}</div>'
 
+        def _podium_medal(entry: Optional[Dict[str, Any]], default_rank: int) -> str:
+            r = entry.get("rank", default_rank) if entry else default_rank
+            return "🥇" if r == 1 else ("🥈" if r == 2 else ("🥉" if r == 3 else f"{r}º"))
+
+        p1_medal = _podium_medal(first, 1)
+        p2_medal = _podium_medal(second, 2)
+        p3_medal = _podium_medal(third, 3)
+
         podium_html = f"""
         <div style="background-color: #090d16; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; margin-bottom: 20px; text-align: center;">
           <h4 style="color: #fbbf24; font-size: 13px; text-transform: uppercase; margin: 0 0 12px 0;">👑 Podio de Honor 👑</h4>
           <table border="0" cellpadding="0" cellspacing="0" width="100%">
             <tr>
               <td style="width: 33%; text-align: center; vertical-align: bottom; padding: 8px;">
-                {f'<div style="font-size: 20px;">🥈</div><strong style="color: #cbd5e1; font-size: 13px; display: block;">{second["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p2_score} pts ({second.get("races_played", second["matches_played"])} carr.)</span>{_podium_elo_tag(second)}' if second else ''}
+                {f'<div style="font-size: 20px;">{p2_medal}</div><strong style="color: #cbd5e1; font-size: 13px; display: block;">{second["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p2_score} pts ({second.get("races_played", second["matches_played"])} carr.)</span>{_podium_elo_tag(second)}' if second else ''}
               </td>
               <td style="width: 34%; text-align: center; vertical-align: bottom; padding: 8px; border-left: 1px solid #1e293b; border-right: 1px solid #1e293b;">
-                {f'<div style="font-size: 28px;">🥇</div><strong style="color: #fbbf24; font-size: 15px; display: block;">{first["name"]}</strong><span style="color: #fde68a; font-size: 12px; font-weight: bold;">{p1_score} pts ({first["wins"]} vic · {first.get("races_played", first["matches_played"])} carr.)</span>{_podium_elo_tag(first)}' if first else ''}
+                {f'<div style="font-size: 28px;">{p1_medal}</div><strong style="color: #fbbf24; font-size: 15px; display: block;">{first["name"]}</strong><span style="color: #fde68a; font-size: 12px; font-weight: bold;">{p1_score} pts ({first["wins"]} vic · {first.get("races_played", first["matches_played"])} carr.)</span>{_podium_elo_tag(first)}' if first else ''}
               </td>
               <td style="width: 33%; text-align: center; vertical-align: bottom; padding: 8px;">
-                {f'<div style="font-size: 20px;">🥉</div><strong style="color: #d97706; font-size: 13px; display: block;">{third["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p3_score} pts ({third.get("races_played", third["matches_played"])} carr.)</span>{_podium_elo_tag(third)}' if third else ''}
+                {f'<div style="font-size: 20px;">{p3_medal}</div><strong style="color: #d97706; font-size: 13px; display: block;">{third["name"]}</strong><span style="color: #94a3b8; font-size: 11px;">{p3_score} pts ({third.get("races_played", third["matches_played"])} carr.)</span>{_podium_elo_tag(third)}' if third else ''}
               </td>
             </tr>
           </table>
@@ -1490,7 +1498,8 @@ def render_session_email(
 
     if template.get("include_standings"):
         for idx, st in enumerate(standings, start=1):
-            medal = "🥇" if idx == 1 else ("🥈" if idx == 2 else ("🥉" if idx == 3 else f"{idx}º"))
+            rank = st.get("rank", idx)
+            medal = "🥇" if rank == 1 else ("🥈" if rank == 2 else ("🥉" if rank == 3 else f"{rank}º"))
             st_score = int(st["total_score"]) if st["total_score"] == int(st["total_score"]) else st["total_score"]
             races_val = st.get("races_played", st.get("matches_played", 0))
             pid = int(st.get("player_id", -1))

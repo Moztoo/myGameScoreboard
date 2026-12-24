@@ -1343,3 +1343,79 @@ def test_board_map_custom_background_and_node_calibration():
     assert client.get(f"/{bg_url}").status_code == 404
     meta_after = client.get("/api/games/board-maps/custom").json()
     assert "background_url" not in meta_after.get("yoshi_island", {})
+
+
+def test_mario_kart_tie_ranking_metrics_email_and_db_repair():
+    """Verify 2-way tie for 1st place sets rank 1, 1, 3 across DB, stats, leaderboard, email, and init_db repair."""
+    from database import get_db_connection, init_db
+    from email_service import render_session_email, get_email_template
+
+    p1 = client.post("/api/players", json={"name": "TiePlayerA", "nickname": "tie_a"}).json()
+    p2 = client.post("/api/players", json={"name": "TiePlayerB", "nickname": "tie_b"}).json()
+    p3 = client.post("/api/players", json={"name": "ThirdPlayerC", "nickname": "third_c"}).json()
+
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_kart_8",
+        "title": "Copa Empate 1ro",
+        "player_ids": [p1["id"], p2["id"], p3["id"]],
+    }).json()
+
+    res = client.post(f"/api/sessions/{sess['id']}/matches", json={
+        "match_type": "Grand Prix",
+        "rule_values": {"clase": "150cc", "carreras": "4 carreras"},
+        "scores": [
+            {"player_id": p1["id"], "score": 50, "rank_position": 1},
+            {"player_id": p2["id"], "score": 50, "rank_position": 2},
+            {"player_id": p3["id"], "score": 30, "rank_position": 3},
+        ],
+    })
+    assert res.status_code == 200
+    sess_detail = res.json()
+
+    # 1. Match scores have competition ranks (1, 1, 3)
+    m = sess_detail["matches"][0]
+    ranks_by_pid = {s["player_id"]: s["rank_position"] for s in m["scores"]}
+    assert ranks_by_pid[p1["id"]] == 1
+    assert ranks_by_pid[p2["id"]] == 1
+    assert ranks_by_pid[p3["id"]] == 3
+
+    # 2. Session standings have tie-aware rank & wins
+    standings_by_pid = {s["player_id"]: s for s in sess_detail["standings"]}
+    assert standings_by_pid[p1["id"]]["rank"] == 1
+    assert standings_by_pid[p2["id"]]["rank"] == 1
+    assert standings_by_pid[p3["id"]]["rank"] == 3
+    assert standings_by_pid[p1["id"]]["wins"] == 1
+    assert standings_by_pid[p2["id"]]["wins"] == 1
+    assert standings_by_pid[p3["id"]]["wins"] == 0
+
+    # 3. Leaderboard & player endpoints credit both tied winners
+    lb = client.get("/api/stats/leaderboard?game_id=mario_kart_8").json()
+    lb_by_pid = {e["player_id"]: e for e in lb}
+    assert lb_by_pid[p1["id"]]["wins"] == 1
+    assert lb_by_pid[p2["id"]]["wins"] == 1
+    assert lb_by_pid[p1["id"]]["rating"] == lb_by_pid[p2["id"]]["rating"]
+    assert lb_by_pid[p1["id"]]["skill_elo"] == lb_by_pid[p2["id"]]["skill_elo"]
+
+    players = {p["id"]: p for p in client.get("/api/players").json()}
+    assert players[p1["id"]]["wins"] == 1
+    assert players[p2["id"]]["wins"] == 1
+
+    # 4. Email rendering gives gold medal to both tied 1st-place players and bronze to 3rd
+    tpl = get_email_template("session_mario_kart") or {"include_podium": 1, "include_standings": 1, "include_matches": 1, "include_metrics": 1}
+    html, _ = render_session_email(sess_detail, tpl)
+    assert html.count("🥇") >= 4  # 2 in podium + 2 in standings + 2 in match card
+    assert "🥈" not in html
+    assert "🥉" in html
+
+    # 5. Simulate legacy corrupted rank_position=2 in DB and verify init_db() repairs it to 1
+    conn = get_db_connection()
+    conn.execute("UPDATE match_scores SET rank_position = 2 WHERE match_id = ? AND player_id = ?", (m["id"], p2["id"]))
+    conn.commit()
+    conn.close()
+
+    init_db()
+    repaired = client.get(f"/api/sessions/{sess['id']}").json()["matches"][0]
+    repaired_ranks = {s["player_id"]: s["rank_position"] for s in repaired["scores"]}
+    assert repaired_ranks[p1["id"]] == 1
+    assert repaired_ranks[p2["id"]] == 1
+    assert repaired_ranks[p3["id"]] == 3

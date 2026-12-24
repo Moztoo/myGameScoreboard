@@ -171,9 +171,7 @@ def compute_leaderboard_ratings(
 
             # Count exact tie-aware 1st place & podiums
             if pid in winners:
-                # Keep integer wins for backward compatibility (exact 1st place)
-                if len(winners) == 1 or int(r.get("rank_position", 99)) == 1:
-                    st["wins"] += 1
+                st["wins"] += 1
                 st["w_wins"] += w * win_share
             if tie_ranks[pid] <= 3.0:
                 st["podiums"] += 1

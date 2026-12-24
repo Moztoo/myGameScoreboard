@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from typing import List, Dict, Any, Optional
 import json
-from database import get_db_connection, get_match_race_count, get_match_turn_count
+from database import get_db_connection, get_match_race_count, get_match_turn_count, assign_competition_ranks
 from models import SessionCreate, SessionUpdate, MatchCreate, MatchScoreInput
 from email_service import trigger_session_finished_automations
 
@@ -217,16 +217,16 @@ def _sync_scores_from_turns(match_data: MatchCreate):
             )
         )
 
-    # Sort Mario Party scores by (stars DESC, coins DESC)
-    synced_scores.sort(
-        key=lambda sc: (
+    # Sort Mario Party scores by (stars DESC, coins DESC) with tie-aware ranks
+    assign_competition_ranks(
+        synced_scores,
+        lambda sc: (
             float(sc.metrics.get("stars", sc.score)),
             float(sc.metrics.get("coins", 0)),
         ),
+        lambda sc, r: setattr(sc, "rank_position", r),
         reverse=True,
     )
-    for rank_idx, sc in enumerate(synced_scores, start=1):
-        sc.rank_position = rank_idx
 
     match_data.scores = synced_scores
 
@@ -315,15 +315,15 @@ def _rank_board_scores_if_needed(is_board_turn: bool, match_data: MatchCreate):
             sc.score = float(sc.metrics["stars"])
         if "coins" not in sc.metrics:
             sc.metrics["coins"] = 0
-    match_data.scores.sort(
-        key=lambda sc: (
+    assign_competition_ranks(
+        match_data.scores,
+        lambda sc: (
             float(sc.metrics.get("stars", sc.score)),
             float(sc.metrics.get("coins", 0)),
         ),
+        lambda sc, r: setattr(sc, "rank_position", r),
         reverse=True,
     )
-    for rank_idx, sc in enumerate(match_data.scores, start=1):
-        sc.rank_position = rank_idx
 
 
 @router.get("", response_model=List[Dict[str, Any]])
@@ -613,14 +613,29 @@ def get_session(session_id: int):
             "turns_played": stats["turns_played"],
         })
 
-    # Sort standings depending on scoring_type / game_mode
+    # Sort standings depending on scoring_type / game_mode with tie-aware rank
     scoring_type = session["scoring_type"]
     if game_mode == "board_turn" or scoring_type == "stars_coins":
-        standings.sort(key=lambda x: (-x["wins"], -x["total_stars"], -x["total_coins"]))
+        assign_competition_ranks(
+            standings,
+            lambda x: (x["wins"], x["total_stars"], x["total_coins"]),
+            lambda x, r: x.__setitem__("rank", r),
+            reverse=True,
+        )
     elif scoring_type == "points_low":
-        standings.sort(key=lambda x: (x["total_score"], -x["wins"]))
+        assign_competition_ranks(
+            standings,
+            lambda x: (round(float(x["total_score"]), 4), -x["wins"]),
+            lambda x, r: x.__setitem__("rank", r),
+            reverse=False,
+        )
     else:
-        standings.sort(key=lambda x: (-x["total_score"], -x["wins"]))
+        assign_competition_ranks(
+            standings,
+            lambda x: (round(float(x["total_score"]), 4), x["wins"]),
+            lambda x, r: x.__setitem__("rank", r),
+            reverse=True,
+        )
 
     conn.close()
 
@@ -738,11 +753,14 @@ def update_match(match_id: int, match_data: MatchCreate):
     _rank_board_scores_if_needed(is_board_turn, match_data)
     _sync_board_events_to_rules(match_data)
 
-    # Auto-rank Mario Kart matches by score descending
+    # Auto-rank Mario Kart matches by score descending (tie-aware)
     if (is_mario_kart or match_data.races) and not match_data.turns and match_data.scores:
-        match_data.scores.sort(key=lambda s: s.score, reverse=True)
-        for rank_idx, sc in enumerate(match_data.scores, start=1):
-            sc.rank_position = rank_idx
+        assign_competition_ranks(
+            match_data.scores,
+            lambda s: round(float(s.score), 4),
+            lambda s, r: setattr(s, "rank_position", r),
+            reverse=True,
+        )
 
     cursor.execute("""
     UPDATE matches SET
@@ -814,11 +832,14 @@ def add_match(session_id: int, match_data: MatchCreate):
     _rank_board_scores_if_needed(is_board_turn, match_data)
     _sync_board_events_to_rules(match_data)
 
-    # Auto-rank Mario Kart matches by score descending
+    # Auto-rank Mario Kart matches by score descending (tie-aware)
     if (is_mario_kart or match_data.races) and not match_data.turns and match_data.scores:
-        match_data.scores.sort(key=lambda s: s.score, reverse=True)
-        for rank_idx, sc in enumerate(match_data.scores, start=1):
-            sc.rank_position = rank_idx
+        assign_competition_ranks(
+            match_data.scores,
+            lambda s: round(float(s.score), 4),
+            lambda s, r: setattr(s, "rank_position", r),
+            reverse=True,
+        )
 
     # Determine match number
     cursor.execute("SELECT COALESCE(MAX(match_number), 0) + 1 AS next_num FROM matches WHERE session_id = ?", (session_id,))

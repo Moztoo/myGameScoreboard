@@ -15,6 +15,19 @@ BOARD_MAPS_DIR = DATA_DIR / "board_maps"
 DEFAULT_GAMES_PATH = BASE_DIR / "default_games.yaml"
 
 
+def assign_competition_ranks(items: list, key_fn, setter_fn, reverse: bool = True):
+    """Sort items by key_fn and assign standard competition ranks (1, 1, 3...) via setter_fn."""
+    items.sort(key=key_fn, reverse=reverse)
+    prev_key = None
+    current_rank = 1
+    for idx, item in enumerate(items, start=1):
+        k = key_fn(item)
+        if prev_key is None or k != prev_key:
+            current_rank = idx
+            prev_key = k
+        setter_fn(item, current_rank)
+
+
 def get_match_race_count(rule_values: Any, match_type: str = "", recorded_races_count: int = 0) -> int:
     """Extract the number of races played in a match from recorded races, rules, or match type."""
     if recorded_races_count and recorded_races_count > 0:
@@ -418,21 +431,28 @@ def init_db():
     except Exception:
         pass
 
-    # Auto-fix rank positions for any existing Mario Kart matches (highest score = 1st rank)
+    # Auto-fix rank positions for any existing Mario Kart / racing matches (highest score = 1st rank, tie-aware)
     try:
         cursor.execute("""
         SELECT DISTINCT m.id 
         FROM matches m
         JOIN sessions s ON m.session_id = s.id
         JOIN games g ON s.game_id = g.id
-        WHERE g.id LIKE '%mario_kart%' OR g.name LIKE '%mario kart%'
+        WHERE g.game_mode = 'racing' OR g.id LIKE '%mario_kart%' OR g.name LIKE '%mario kart%'
         """)
         mk_matches = [row["id"] for row in cursor.fetchall()]
         for m_id in mk_matches:
-            cursor.execute("SELECT id, score FROM match_scores WHERE match_id = ? ORDER BY score DESC, id ASC", (m_id,))
-            scores_to_fix = cursor.fetchall()
-            for r_idx, sc_row in enumerate(scores_to_fix, start=1):
-                cursor.execute("UPDATE match_scores SET rank_position = ? WHERE id = ?", (r_idx, sc_row["id"]))
+            cursor.execute("SELECT id, score, rank_position FROM match_scores WHERE match_id = ? ORDER BY score DESC, id ASC", (m_id,))
+            scores_to_fix = list(cursor.fetchall())
+            def _update_rank(row, r_val):
+                if int(row["rank_position"]) != r_val:
+                    cursor.execute("UPDATE match_scores SET rank_position = ? WHERE id = ?", (r_val, row["id"]))
+            assign_competition_ranks(
+                scores_to_fix,
+                lambda row: round(float(row["score"]), 4),
+                _update_rank,
+                reverse=True,
+            )
         conn.commit()
     except Exception:
         pass

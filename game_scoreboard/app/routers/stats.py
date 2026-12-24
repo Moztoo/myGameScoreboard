@@ -1335,7 +1335,7 @@ def get_match_cup_detail(match_id: int):
         })
 
     standings = []
-    for idx, sc in enumerate(score_rows, start=1):
+    for sc in score_rows:
         pid = sc["player_id"]
         metrics = json.loads(sc["metrics_json"] or "{}")
         prs = player_race_stats.get(pid)
@@ -1346,7 +1346,7 @@ def get_match_cup_detail(match_id: int):
             "nickname": sc["nickname"] or "",
             "avatar_url": sc["avatar_url"],
             "color_hex": sc["color_hex"] or "#3b82f6",
-            "rank_position": idx,
+            "rank_position": int(sc["rank_position"]),
             "score": round(float(sc["score"]), 1),
             "ppr": round(float(sc["score"]) / max(1, race_count), 2),
             "character": metrics.get("character") or "",
