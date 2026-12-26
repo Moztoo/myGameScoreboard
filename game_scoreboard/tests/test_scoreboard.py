@@ -1419,3 +1419,140 @@ def test_mario_kart_tie_ranking_metrics_email_and_db_repair():
     assert repaired_ranks[p1["id"]] == 1
     assert repaired_ranks[p2["id"]] == 1
     assert repaired_ranks[p3["id"]] == 3
+
+
+def test_edit_active_session_players_and_subset_per_match():
+    """Verify editing an active session (title, notes, players) and selecting a subset of players per match."""
+    players = []
+    for i in range(1, 7):
+        res = client.post("/api/players", json={"name": f"Player {i}", "nickname": f"P{i}"})
+        assert res.status_code == 200
+        players.append(res.json())
+
+    # Create session with first 4 players
+    sess_res = client.post("/api/sessions", json={
+        "game_id": "mario_kart_8",
+        "title": "Noche Inicial",
+        "notes": "Solo 4 al inicio",
+        "player_ids": [p["id"] for p in players[:4]],
+    })
+    assert sess_res.status_code == 200
+    sess = sess_res.json()
+    assert len(sess["players"]) == 4
+
+    # Edit active session: rename, update notes, add P5 & P6, remove P1
+    edit_res = client.put(f"/api/sessions/{sess['id']}", json={
+        "title": "Noche Editada",
+        "notes": "Llegaron más amigos",
+        "player_ids": [p["id"] for p in players[1:6]],  # P2..P6 (5 players)
+    })
+    assert edit_res.status_code == 200
+    updated = edit_res.json()
+    assert updated["title"] == "Noche Editada"
+    assert updated["notes"] == "Llegaron más amigos"
+    updated_pids = {p["id"] for p in updated["players"]}
+    assert updated_pids == {p["id"] for p in players[1:6]}
+
+    # Empty player_ids should be rejected
+    bad_edit = client.put(f"/api/sessions/{sess['id']}", json={"player_ids": []})
+    assert bad_edit.status_code == 400
+
+    # Record a match with only 4 of the 5 session players (P2..P5)
+    match_res = client.post(f"/api/sessions/{sess['id']}/matches", json={
+        "match_type": "Grand Prix",
+        "rule_values": {"clase": "150cc", "carreras": "1 carrera"},
+        "scores": [
+            {"player_id": players[1]["id"], "score": 15, "rank_position": 1},
+            {"player_id": players[2]["id"], "score": 12, "rank_position": 2},
+            {"player_id": players[3]["id"], "score": 10, "rank_position": 3},
+            {"player_id": players[4]["id"], "score": 9, "rank_position": 4},
+        ],
+    })
+    assert match_res.status_code == 200
+    after_match = match_res.json()
+    assert len(after_match["matches"]) == 1
+    assert len(after_match["matches"][0]["scores"]) == 4
+    standings_by_pid = {s["player_id"]: s for s in after_match["standings"]}
+    assert standings_by_pid[players[5]["id"]]["matches_played"] == 0
+    assert standings_by_pid[players[1]["id"]]["matches_played"] == 1
+
+
+def test_active_match_draft_persistence_and_cleanup():
+    """Verify active match/race drafts persist across requests and are cleared when finalized or discarded."""
+    p1 = client.post("/api/players", json={"name": "Draft A", "nickname": "DA"}).json()
+    p2 = client.post("/api/players", json={"name": "Draft B", "nickname": "DB"}).json()
+
+    sess = client.post("/api/sessions", json={
+        "game_id": "mario_kart_8",
+        "title": "Sesión con Draft",
+        "player_ids": [p1["id"], p2["id"]],
+    }).json()
+    sid = sess["id"]
+
+    # Initially no active draft
+    assert sess["active_draft"] is None
+    list_before = client.get("/api/sessions").json()
+    assert next(s for s in list_before if s["id"] == sid)["has_active_draft"] is False
+
+    # Save mid-race draft (Race 2 of 4, partial positions)
+    draft_payload = {
+        "editing_match_id": None,
+        "game_mode": "racing",
+        "match_type": "Grand Prix",
+        "selected_player_ids": [p1["id"], p2["id"]],
+        "draft_state": {
+            "totalRaces": 4,
+            "currentRaceIdx": 1,
+            "matchType": "Grand Prix",
+            "ruleValues": {"clase": "150cc", "carreras": "4 carreras"},
+            "races": [
+                {"race_number": 1, "track_name": "Estadio Mario Kart", "positions": {str(p1["id"]): 1, str(p2["id"]): 2}},
+                {"race_number": 2, "track_name": "Parque Acuático", "positions": {str(p1["id"]): 3}},
+            ],
+        },
+    }
+    put_res = client.put(f"/api/sessions/{sid}/active-match", json=draft_payload)
+    assert put_res.status_code == 200
+    saved_draft = put_res.json()["active_draft"]
+    assert saved_draft["match_type"] == "Grand Prix"
+    assert saved_draft["draft_state"]["currentRaceIdx"] == 1
+    assert saved_draft["draft_state"]["races"][1]["positions"][str(p1["id"])] == 3
+
+    # Session detail & list reflect active draft
+    sess_with_draft = client.get(f"/api/sessions/{sid}").json()
+    assert sess_with_draft["active_draft"] is not None
+    assert sess_with_draft["active_draft"]["selected_player_ids"] == [p1["id"], p2["id"]]
+    list_during = client.get("/api/sessions").json()
+    assert next(s for s in list_during if s["id"] == sid)["has_active_draft"] is True
+
+    # Finalizing the match automatically clears the active draft
+    fin_res = client.post(f"/api/sessions/{sid}/matches", json={
+        "match_type": "Grand Prix",
+        "rule_values": {"clase": "150cc", "carreras": "2 carreras"},
+        "races": [
+            {
+                "race_number": 1,
+                "track_name": "Estadio Mario Kart",
+                "scores": [
+                    {"player_id": p1["id"], "position": 1, "points": 15},
+                    {"player_id": p2["id"], "position": 2, "points": 12},
+                ],
+            },
+            {
+                "race_number": 2,
+                "track_name": "Parque Acuático",
+                "scores": [
+                    {"player_id": p1["id"], "position": 3, "points": 10},
+                    {"player_id": p2["id"], "position": 1, "points": 15},
+                ],
+            },
+        ],
+    })
+    assert fin_res.status_code == 200
+    assert fin_res.json()["active_draft"] is None
+
+    # Also test explicit DELETE /active-match
+    client.put(f"/api/sessions/{sid}/active-match", json=draft_payload)
+    del_res = client.delete(f"/api/sessions/{sid}/active-match")
+    assert del_res.status_code == 200
+    assert client.get(f"/api/sessions/{sid}/active-match").json()["active_draft"] is None

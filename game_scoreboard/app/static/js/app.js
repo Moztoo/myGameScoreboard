@@ -39,6 +39,9 @@ function openModal(id) {
 }
 
 function closeModal(id) {
+  if (id === 'modal-match' && typeof flushActiveMatchDraftNow === 'function') {
+    flushActiveMatchDraftNow(false);
+  }
   const el = document.getElementById(id);
   if (el) {
     el.classList.add('hidden');
@@ -2069,11 +2072,12 @@ async function setupInlineSessionForm() {
     } else {
       playersBox.innerHTML = cachedPlayers.map(p => `
         <label class="flex items-center gap-2 p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/50 cursor-pointer transition">
-          <input type="checkbox" name="session-players" value="${p.id}" checked class="rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
+          <input type="checkbox" name="session-players" value="${p.id}" checked onchange="updateSessionPlayersCount('session-players', 'session-players-count')" class="rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
           <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${p.color_hex}"></span>
           <span class="text-xs text-white font-medium truncate">${p.nickname || p.name}</span>
         </label>
       `).join('');
+      updateSessionPlayersCount('session-players', 'session-players-count');
     }
   }
 
@@ -2123,7 +2127,10 @@ async function loadSessionsList() {
 
     container.innerHTML = sessions.map(s => {
       const statusBadge = s.status === 'active'
-        ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">● Activa</span>`
+        ? `<div class="flex flex-col items-end gap-1">
+            <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">● Activa</span>
+            ${s.has_active_draft ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">💾 Partida en curso</span>` : ''}
+          </div>`
         : `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700">Finalizada</span>`;
 
       const playerAvatars = s.players.map(p => {
@@ -2232,6 +2239,36 @@ function renderSessionDetail(s) {
     : `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">Finalizada</span>`;
 
   const isBoardSession = s.game_mode === 'board_turn' || s.scoring_type === 'stars_coins' || (s.game_id || '').includes('mario_party');
+  const activeDraft = s.active_draft || (typeof getLocalActiveDraft === 'function' ? getLocalActiveDraft(s.id) : null);
+  const activeDraftBannerHtml = (s.status === 'active' && activeDraft)
+    ? (() => {
+        const ds = activeDraft.draft_state || {};
+        const isBoardDraft = activeDraft.game_mode === 'board_turn';
+        const progressText = isBoardDraft
+          ? `Turno ${(ds.currentTurnIdx || 0) + 1} de ${ds.totalTurns || (ds.turns ? ds.turns.length : '?')}`
+          : `Carrera ${(ds.currentRaceIdx || 0) + 1} de ${ds.totalRaces || (ds.races ? ds.races.length : '?')}`;
+        const pCount = (activeDraft.selected_player_ids || []).length;
+        return `
+          <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+            <div class="flex items-center gap-2.5 text-xs text-amber-200">
+              <span class="text-xl">💾</span>
+              <div>
+                <div class="font-bold text-amber-100">Partida en curso guardada (${activeDraft.match_type || 'Partida'})</div>
+                <div class="text-amber-300/90">${progressText} · ${pCount} jugadores · Se guarda automáticamente</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <button onclick="resumeActiveMatchDraft(${s.id})" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 flex items-center gap-1.5 transition">
+                <span>▶️</span> Continuar Partida
+              </button>
+              <button onclick="discardActiveMatchDraft(${s.id})" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-900/50 text-slate-300 hover:text-rose-300 text-xs font-medium transition">
+                🗑️ Descartar
+              </button>
+            </div>
+          </div>
+        `;
+      })()
+    : '';
 
   // Standings rows
   const standingsRows = s.standings.map((st, idx) => {
@@ -2409,6 +2446,7 @@ function renderSessionDetail(s) {
       }).join('');
 
   container.innerHTML = `
+    ${activeDraftBannerHtml}
     <!-- Resumption Banner if completed -->
     ${s.status !== 'active' ? `
       <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
@@ -2446,6 +2484,9 @@ function renderSessionDetail(s) {
           ${s.status === 'active' ? `
             <button onclick="openRecordMatchModal(${s.id})" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/30 flex items-center gap-1.5 transition">
               <span>🏁</span> Registrar Partida
+            </button>
+            <button onclick="openEditSessionModal(${s.id})" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition flex items-center gap-1">
+              <span>✏️</span> Editar Sesión
             </button>
             <button onclick="toggleSessionStatus(${s.id}, 'completed')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition flex items-center gap-1">
               <span>🏁</span> Finalizar Sesión
@@ -2593,10 +2634,11 @@ async function openNewSessionModal() {
   } else {
     playersBox.innerHTML = cachedPlayers.map(p => `
       <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-800/60 cursor-pointer">
-        <input type="checkbox" name="session-players" value="${p.id}" checked class="rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
+        <input type="checkbox" name="session-players" value="${p.id}" checked onchange="updateSessionPlayersCount('session-players', 'session-players-count')" class="rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
         <span class="text-xs text-white font-medium">${p.nickname || p.name}</span>
       </label>
     `).join('');
+    updateSessionPlayersCount('session-players', 'session-players-count');
   }
 
   // Pre-fill title
@@ -2652,6 +2694,118 @@ async function handleCreateSession(e) {
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = '<span>🚀</span> Comenzar Sesión';
+    }
+  }
+}
+
+function toggleAllSessionPlayers(checkboxName, selectAll) {
+  const checkboxes = document.querySelectorAll(`input[name="${checkboxName}"]`);
+  checkboxes.forEach(cb => { cb.checked = selectAll; });
+  const countId = checkboxName === 'edit-session-players' ? 'edit-session-players-count' : 'session-players-count';
+  updateSessionPlayersCount(checkboxName, countId);
+}
+
+function updateSessionPlayersCount(checkboxName, countElementId) {
+  const countEl = document.getElementById(countElementId);
+  if (!countEl) return;
+  const total = document.querySelectorAll(`input[name="${checkboxName}"]`).length;
+  const selected = document.querySelectorAll(`input[name="${checkboxName}"]:checked`).length;
+  countEl.textContent = `${selected} de ${total} jugadores`;
+}
+
+async function openEditSessionModal(sessionId) {
+  await ensurePlayersLoaded();
+  let session = currentRecordingSession && currentRecordingSession.id === sessionId ? currentRecordingSession : null;
+  if (!session) {
+    try {
+      const res = await fetch(getApiUrl(`/api/sessions/${sessionId}`));
+      if (res.ok) session = await res.json();
+    } catch (err) {
+      console.error('Error fetching session for edit:', err);
+    }
+  }
+  if (!session) {
+    showToast('No se pudo cargar la sesión', 'error');
+    return;
+  }
+
+  document.getElementById('edit-session-id').value = session.id;
+  document.getElementById('edit-session-title').value = session.title || '';
+  document.getElementById('edit-session-notes').value = session.notes || '';
+  document.getElementById('edit-session-subtitle').textContent = `${session.game_icon || '🎮'} ${session.game_name} · ${session.matches.length} partidas`;
+
+  const currentPlayerIds = new Set((session.players || []).map(p => p.id));
+  const playersWithMatches = new Set();
+  (session.matches || []).forEach(m => {
+    (m.scores || []).forEach(sc => playersWithMatches.add(sc.player_id));
+  });
+
+  const box = document.getElementById('edit-session-players-checkboxes');
+  if (box) {
+    box.innerHTML = cachedPlayers.map(p => {
+      const checked = currentPlayerIds.has(p.id) ? 'checked' : '';
+      const hasMatches = playersWithMatches.has(p.id);
+      return `
+        <label class="flex items-center gap-2 p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/50 cursor-pointer transition">
+          <input type="checkbox" name="edit-session-players" value="${p.id}" ${checked} onchange="updateSessionPlayersCount('edit-session-players', 'edit-session-players-count')" class="rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
+          <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${p.color_hex}"></span>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs text-white font-medium truncate">${p.nickname || p.name}</div>
+            ${hasMatches ? `<div class="text-[9px] text-amber-400">Con partidas</div>` : ''}
+          </div>
+        </label>
+      `;
+    }).join('');
+    updateSessionPlayersCount('edit-session-players', 'edit-session-players-count');
+  }
+
+  openModal('modal-edit-session');
+}
+
+async function handleUpdateSession(e) {
+  e.preventDefault();
+  const sessionId = parseInt(document.getElementById('edit-session-id').value, 10);
+  const title = document.getElementById('edit-session-title').value.trim();
+  const notes = document.getElementById('edit-session-notes').value.trim();
+  const checkedBoxes = document.querySelectorAll('input[name="edit-session-players"]:checked');
+  const player_ids = Array.from(checkedBoxes).map(cb => parseInt(cb.value, 10));
+
+  if (!title) {
+    showToast('El título de la sesión es requerido', 'error');
+    return;
+  }
+  if (player_ids.length === 0) {
+    showToast('Selecciona al menos un jugador participante', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('btn-save-edit-session');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Guardando...';
+  }
+
+  try {
+    const res = await fetch(getApiUrl(`/api/sessions/${sessionId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, notes, player_ids })
+    });
+    if (res.ok) {
+      const updatedSession = await res.json();
+      closeModal('modal-edit-session');
+      renderSessionDetail(updatedSession);
+      showToast('¡Sesión actualizada con éxito!', 'success');
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.detail || 'Error al actualizar la sesión', 'error');
+    }
+  } catch (err) {
+    showToast('Error al conectar con el servidor', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '💾 Guardar Cambios';
     }
   }
 }
@@ -3402,18 +3556,53 @@ async function openRecordMatchModal(sessionId) {
     toggleManualScoreTable(false);
     window._boardFinalDraftScores = {};
 
-    // Select all session players by default
-    currentSelectedPlayerIds = new Set(session.players.map(p => p.id));
+    // Show/hide active draft banner in config step
+    const draftBanner = document.getElementById('match-config-draft-banner');
+    const draftSummary = document.getElementById('match-config-draft-summary');
+    const activeDraft = session.active_draft || getLocalActiveDraft(session.id);
+    if (draftBanner) {
+      if (activeDraft) {
+        const ds = activeDraft.draft_state || {};
+        const isBoardDraft = activeDraft.game_mode === 'board_turn';
+        const progressText = isBoardDraft
+          ? `Turno ${(ds.currentTurnIdx || 0) + 1} de ${ds.totalTurns || (ds.turns ? ds.turns.length : '?')}`
+          : `Carrera ${(ds.currentRaceIdx || 0) + 1} de ${ds.totalRaces || (ds.races ? ds.races.length : '?')}`;
+        if (draftSummary) {
+          draftSummary.textContent = `${activeDraft.match_type || 'Partida'} · ${progressText} · ${(activeDraft.selected_player_ids || []).length} jugadores`;
+        }
+        draftBanner.classList.remove('hidden');
+      } else {
+        draftBanner.classList.add('hidden');
+      }
+    }
+
+    // Default participants: if >4 players in session and there is a previous match, default to last match's players
+    const hasPrevMatches = Array.isArray(session.matches) && session.matches.length > 0;
+    const lastMatchBtn = document.getElementById('btn-match-last-players');
+    const lastMatchSep = document.getElementById('btn-match-last-players-sep');
+    if (lastMatchBtn) lastMatchBtn.classList.toggle('hidden', !hasPrevMatches);
+    if (lastMatchSep) lastMatchSep.classList.toggle('hidden', !hasPrevMatches);
+
+    if (session.players.length > 4 && hasPrevMatches) {
+      const lastMatch = session.matches[session.matches.length - 1];
+      const lastIds = (lastMatch.scores || []).map(sc => sc.player_id).filter(id => session.players.some(p => p.id === id));
+      currentSelectedPlayerIds = new Set(lastIds.length > 0 ? lastIds : session.players.map(p => p.id));
+    } else {
+      currentSelectedPlayerIds = new Set(session.players.map(p => p.id));
+    }
 
     const selectorGrid = document.getElementById('match-participants-selector-grid');
     if (selectorGrid) {
-      selectorGrid.innerHTML = session.players.map(p => `
+      selectorGrid.innerHTML = session.players.map(p => {
+        const isChecked = currentSelectedPlayerIds.has(p.id) ? 'checked' : '';
+        return `
         <label class="flex items-center gap-1.5 p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/50 cursor-pointer transition">
-          <input type="checkbox" name="match_participant_check" value="${p.id}" checked onchange="toggleMatchPlayer(${p.id}, this.checked)" class="rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
+          <input type="checkbox" name="match_participant_check" value="${p.id}" ${isChecked} onchange="toggleMatchPlayer(${p.id}, this.checked)" class="rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-0">
           <span class="w-2 h-2 rounded-full flex-shrink-0" style="background-color: ${p.color_hex}"></span>
           <span class="text-xs text-white font-medium truncate">${p.nickname || p.name}</span>
         </label>
-      `).join('');
+      `;
+      }).join('');
     }
 
     document.getElementById('match-is-practice').checked = false;
@@ -3641,6 +3830,22 @@ function startCaptureMode() {
 
   showMatchModalStep('capture');
   renderCaptureRaceStep();
+  scheduleActiveMatchDraftSave(true);
+}
+
+function selectLastMatchParticipants() {
+  if (!currentRecordingSession || !Array.isArray(currentRecordingSession.matches) || currentRecordingSession.matches.length === 0) return;
+  const lastMatch = currentRecordingSession.matches[currentRecordingSession.matches.length - 1];
+  const validIds = new Set((lastMatch.scores || []).map(sc => sc.player_id));
+  currentSelectedPlayerIds = new Set(
+    currentRecordingSession.players.filter(p => validIds.has(p.id)).map(p => p.id)
+  );
+  if (currentSelectedPlayerIds.size === 0) {
+    currentRecordingSession.players.forEach(p => currentSelectedPlayerIds.add(p.id));
+  }
+  const checkboxes = document.querySelectorAll('input[name="match_participant_check"]');
+  checkboxes.forEach(cb => { cb.checked = currentSelectedPlayerIds.has(parseInt(cb.value, 10)); });
+  updateMatchParticipantsUI();
 }
 
 function returnToMatchConfig() {
@@ -3660,6 +3865,7 @@ function jumpToCaptureRace(idx) {
   captureState.currentRaceIdx = idx;
   captureState.showTrackPicker = !captureState.isAutoCup && !captureState.races[idx].track_name;
   renderCaptureRaceStep();
+  scheduleActiveMatchDraftSave(false);
 }
 
 let trackSelectorModalMode = 'race'; // 'race' | 'config_cup'
@@ -3860,6 +4066,7 @@ function selectCaptureTrack(cupName, trackName) {
   curRace.track_name = trackName;
   captureState.showTrackPicker = false;
   renderCaptureTrackSection();
+  scheduleActiveMatchDraftSave(false);
 }
 
 function pickRandomMarioKartTrack() {
@@ -3923,6 +4130,7 @@ function setPlayerRacePosition(playerId, position) {
 
   curRace.positions[playerId] = position;
   renderCapturePlayersAndStandings();
+  scheduleActiveMatchDraftSave(false);
 }
 
 function renderCapturePlayersAndStandings() {
@@ -4108,6 +4316,7 @@ function capturePrevRace() {
     captureState.currentRaceIdx--;
     captureState.showTrackPicker = !captureState.isAutoCup && !captureState.races[captureState.currentRaceIdx].track_name;
     renderCaptureRaceStep();
+    scheduleActiveMatchDraftSave(false);
   }
 }
 
@@ -4141,6 +4350,7 @@ async function captureNextOrFinishRace() {
     const nextRace = captureState.races[captureState.currentRaceIdx];
     captureState.showTrackPicker = !captureState.isAutoCup && !nextRace.track_name;
     renderCaptureRaceStep();
+    scheduleActiveMatchDraftSave(true);
   } else {
     await saveCapturedMatch(false);
   }
@@ -4232,6 +4442,7 @@ async function saveCapturedMatch(finishedEarly = false) {
     });
 
     if (res.ok) {
+      clearLocalActiveDraft(currentRecordingSession.id);
       const updatedSession = await res.json();
       currentRecordingSession = updatedSession;
       renderSessionDetail(updatedSession);
@@ -4513,6 +4724,7 @@ async function handleCreateOrUpdateMatch(e) {
     });
 
     if (res.ok) {
+      clearLocalActiveDraft(currentRecordingSession.id);
       const updatedSession = await res.json();
       currentRecordingSession = updatedSession;
       renderSessionDetail(updatedSession);
@@ -5619,3 +5831,231 @@ async function handleClearEmailLogs() {
     showToast('Error al limpiar logs', 'error');
   }
 }
+
+// =============================================================================
+// ACTIVE MATCH / RACE / TURN AUTO-SAVE & RESUME
+// =============================================================================
+const LOCAL_ACTIVE_DRAFT_PREFIX = 'scoreboard_active_draft_v1_';
+let activeDraftSaveTimer = null;
+
+function getLocalActiveDraft(sessionId) {
+  if (!sessionId) return null;
+  try {
+    const raw = localStorage.getItem(`${LOCAL_ACTIVE_DRAFT_PREFIX}${sessionId}`);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (err) {
+    return null;
+  }
+}
+
+function setLocalActiveDraft(sessionId, payload) {
+  if (!sessionId || !payload) return;
+  try {
+    localStorage.setItem(`${LOCAL_ACTIVE_DRAFT_PREFIX}${sessionId}`, JSON.stringify(payload));
+  } catch (err) {
+    // Ignore storage quota errors
+  }
+}
+
+function clearLocalActiveDraft(sessionId) {
+  if (!sessionId) return;
+  try {
+    localStorage.removeItem(`${LOCAL_ACTIVE_DRAFT_PREFIX}${sessionId}`);
+  } catch (err) {
+    // Ignore
+  }
+}
+
+function setAutosaveStatus(text, state = 'saved') {
+  const clsMap = {
+    saved: 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25',
+    saving: 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25',
+    error: 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/25',
+  };
+  ['capture-autosave-status', 'board-autosave-status'].forEach(elId => {
+    const el = document.getElementById(elId);
+    if (el) {
+      el.textContent = text;
+      el.className = clsMap[state] || clsMap.saved;
+    }
+  });
+}
+
+function buildCurrentActiveDraftPayload() {
+  if (!currentRecordingSession) return null;
+  const modalEl = document.getElementById('modal-match');
+  if (!modalEl || modalEl.classList.contains('hidden')) return null;
+
+  const captureEl = document.getElementById('match-step-capture');
+  if (captureEl && !captureEl.classList.contains('hidden') && captureState && Array.isArray(captureState.races)) {
+    return {
+      session_id: currentRecordingSession.id,
+      editing_match_id: currentEditingMatchId || null,
+      game_mode: currentMatchGame?.game_mode || 'racing',
+      match_type: captureState.matchType || '',
+      selected_player_ids: Array.from(currentSelectedPlayerIds || []),
+      draft_state: captureState,
+    };
+  }
+
+  const boardEl = document.getElementById('match-step-board-capture');
+  if (boardEl && !boardEl.classList.contains('hidden') && typeof boardCaptureState !== 'undefined' && boardCaptureState) {
+    return {
+      session_id: currentRecordingSession.id,
+      editing_match_id: boardCaptureState.editingMatchId || null,
+      game_mode: 'board_turn',
+      match_type: boardCaptureState.matchType || '',
+      selected_player_ids: Array.from(currentSelectedPlayerIds || []),
+      draft_state: boardCaptureState,
+    };
+  }
+
+  return null;
+}
+
+function scheduleActiveMatchDraftSave(immediate = false) {
+  const payload = buildCurrentActiveDraftPayload();
+  if (!payload || !payload.session_id) return;
+
+  setLocalActiveDraft(payload.session_id, payload);
+  setAutosaveStatus('⏳ Guardando...', 'saving');
+
+  if (activeDraftSaveTimer) {
+    clearTimeout(activeDraftSaveTimer);
+    activeDraftSaveTimer = null;
+  }
+
+  if (immediate) {
+    flushActiveMatchDraftNow(false);
+    return;
+  }
+
+  activeDraftSaveTimer = setTimeout(() => {
+    activeDraftSaveTimer = null;
+    flushActiveMatchDraftNow(false);
+  }, 300);
+}
+
+async function flushActiveMatchDraftNow(keepalive = false) {
+  const payload = buildCurrentActiveDraftPayload();
+  if (!payload || !payload.session_id) return;
+
+  setLocalActiveDraft(payload.session_id, payload);
+  const bodyStr = JSON.stringify({
+    editing_match_id: payload.editing_match_id,
+    game_mode: payload.game_mode,
+    match_type: payload.match_type,
+    selected_player_ids: payload.selected_player_ids,
+    draft_state: payload.draft_state,
+  });
+
+  try {
+    const res = await fetch(getApiUrl(`/api/sessions/${payload.session_id}/active-match`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: bodyStr,
+      keepalive: Boolean(keepalive),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (currentRecordingSession && currentRecordingSession.id === payload.session_id) {
+        currentRecordingSession.active_draft = data.active_draft || payload;
+      }
+      setAutosaveStatus('💾 Guardado', 'saved');
+    } else {
+      setAutosaveStatus('💾 Guardado local', 'saving');
+    }
+  } catch (err) {
+    setAutosaveStatus('💾 Guardado local', 'saving');
+  }
+}
+
+async function discardActiveMatchDraft(sessionId, refreshModal = false) {
+  if (!sessionId) return;
+  if (!confirm('¿Descartar la partida en curso guardada? Se perderán las carreras/turnos no finalizados.')) return;
+
+  clearLocalActiveDraft(sessionId);
+  try {
+    await fetch(getApiUrl(`/api/sessions/${sessionId}/active-match`), { method: 'DELETE' });
+  } catch (err) {
+    console.error('Error discarding draft:', err);
+  }
+
+  if (currentRecordingSession && currentRecordingSession.id === sessionId) {
+    currentRecordingSession.active_draft = null;
+    if (!refreshModal) {
+      renderSessionDetail(currentRecordingSession);
+    }
+  }
+  if (refreshModal) {
+    const banner = document.getElementById('match-config-draft-banner');
+    if (banner) banner.classList.add('hidden');
+  }
+  showToast('Partida en curso descartada', 'info');
+}
+
+async function resumeActiveMatchDraft(sessionId) {
+  if (!sessionId) return;
+  let session = currentRecordingSession && currentRecordingSession.id === sessionId ? currentRecordingSession : null;
+  if (!session) {
+    try {
+      const res = await fetch(getApiUrl(`/api/sessions/${sessionId}`));
+      if (res.ok) session = await res.json();
+    } catch (err) {
+      console.error('Error fetching session for resume:', err);
+    }
+  }
+  if (!session) return;
+
+  const draft = session.active_draft || getLocalActiveDraft(sessionId);
+  if (!draft || !draft.draft_state) {
+    showToast('No se encontró ninguna partida en curso para reanudar', 'error');
+    return;
+  }
+
+  currentEditingMatchId = draft.editing_match_id || null;
+  const ds = draft.draft_state;
+  const game = await prepareMatchModalBase(session, draft.match_type || ds.matchType, ds.ruleValues || {});
+
+  currentSelectedPlayerIds = new Set(
+    (draft.selected_player_ids || []).filter(pid => session.players.some(p => p.id === pid))
+  );
+  if (currentSelectedPlayerIds.size === 0) {
+    session.players.forEach(p => currentSelectedPlayerIds.add(p.id));
+  }
+
+  const isBoardDraft = draft.game_mode === 'board_turn' || (typeof isBoardTurnGame === 'function' && isBoardTurnGame(game));
+  if (isBoardDraft && typeof resumeBoardCaptureFromDraft === 'function') {
+    openModal('modal-match');
+    resumeBoardCaptureFromDraft(ds);
+    showToast('Partida de tablero reanudada', 'success');
+    return;
+  }
+
+  captureState = {
+    ...ds,
+    races: Array.isArray(ds.races) ? ds.races : [],
+  };
+
+  document.getElementById('match-modal-title').innerHTML = currentEditingMatchId
+    ? `<span>✏️</span> Editando Partida en Curso`
+    : `<span>🏁</span> Partida #${session.matches.length + 1} (En Curso)`;
+  document.getElementById('match-modal-subtitle').textContent = `Juego: ${game.name} · ${session.title}`;
+
+  openModal('modal-match');
+  showMatchModalStep('capture');
+  renderCaptureRaceStep();
+  setAutosaveStatus('💾 Guardado', 'saved');
+  showToast('Partida reanudada exactamente donde la dejaste', 'success');
+}
+
+window.addEventListener('beforeunload', () => {
+  flushActiveMatchDraftNow(true);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    flushActiveMatchDraftNow(true);
+  }
+});

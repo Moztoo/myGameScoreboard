@@ -96,6 +96,15 @@ class SessionUpdate(BaseModel):
     notes: Optional[str] = None
     status: Optional[str] = None  # active, completed
     ended_at: Optional[str] = None
+    player_ids: Optional[List[int]] = None
+
+
+class ActiveMatchDraftInput(BaseModel):
+    editing_match_id: Optional[int] = None
+    game_mode: str = "standard"
+    match_type: str = ""
+    selected_player_ids: List[int] = Field(default_factory=list)
+    draft_state: Dict[str, Any] = Field(default_factory=dict)
 
 
 class MatchScoreInput(BaseModel):

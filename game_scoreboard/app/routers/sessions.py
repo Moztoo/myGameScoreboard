@@ -2,10 +2,34 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks
 from typing import List, Dict, Any, Optional
 import json
 from database import get_db_connection, get_match_race_count, get_match_turn_count, assign_competition_ranks
-from models import SessionCreate, SessionUpdate, MatchCreate, MatchScoreInput
+from models import SessionCreate, SessionUpdate, MatchCreate, MatchScoreInput, ActiveMatchDraftInput
 from email_service import trigger_session_finished_automations
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
+
+
+def _format_active_draft(row) -> Optional[Dict[str, Any]]:
+    """Serialize an active_match_drafts row into a clean dictionary."""
+    if not row:
+        return None
+    try:
+        selected_ids = json.loads(row["selected_player_ids_json"] or "[]")
+    except Exception:
+        selected_ids = []
+    try:
+        draft_state = json.loads(row["draft_state_json"] or "{}")
+    except Exception:
+        draft_state = {}
+    return {
+        "id": row["id"],
+        "session_id": row["session_id"],
+        "editing_match_id": row["editing_match_id"],
+        "game_mode": row["game_mode"],
+        "match_type": row["match_type"],
+        "selected_player_ids": selected_ids,
+        "draft_state": draft_state,
+        "updated_at": str(row["updated_at"]),
+    }
 
 
 def _sync_scores_from_races(match_data: MatchCreate):
@@ -335,10 +359,12 @@ def list_sessions(game_id: Optional[str] = None, status: Optional[str] = None):
     SELECT 
         s.id, s.game_id, s.title, s.started_at, s.ended_at, s.status, s.notes,
         g.name AS game_name, g.icon AS game_icon,
-        COUNT(DISTINCT m.id) AS total_matches
+        COUNT(DISTINCT m.id) AS total_matches,
+        CASE WHEN amd.id IS NOT NULL THEN 1 ELSE 0 END AS has_active_draft
     FROM sessions s
     JOIN games g ON s.game_id = g.id
     LEFT JOIN matches m ON s.id = m.session_id
+    LEFT JOIN active_match_drafts amd ON s.id = amd.session_id
     WHERE 1=1
     """
     params = []
@@ -377,6 +403,7 @@ def list_sessions(game_id: Optional[str] = None, status: Optional[str] = None):
             "status": r["status"],
             "notes": r["notes"] or "",
             "total_matches": r["total_matches"] or 0,
+            "has_active_draft": bool(r["has_active_draft"]),
             "players": players
         })
 
@@ -637,6 +664,9 @@ def get_session(session_id: int):
             reverse=True,
         )
 
+    cursor.execute("SELECT * FROM active_match_drafts WHERE session_id = ?", (session_id,))
+    active_draft_row = cursor.fetchone()
+
     conn.close()
 
     return {
@@ -656,6 +686,7 @@ def get_session(session_id: int):
         "standings": standings,
         "total_races": sum(m.get("race_count", 1) for m in matches),
         "total_turns": sum(m.get("turn_count", 0) for m in matches),
+        "active_draft": _format_active_draft(active_draft_row),
     }
 
 
@@ -720,9 +751,81 @@ def update_session(session_id: int, data: SessionUpdate, background_tasks: Backg
         WHERE id = ?
         """, (title, notes, status, ended_at, session_id))
 
+    if data.player_ids is not None:
+        if len(data.player_ids) == 0:
+            conn.close()
+            raise HTTPException(status_code=400, detail="Selecciona al menos un jugador participante")
+        cursor.execute("DELETE FROM session_players WHERE session_id = ?", (session_id,))
+        for p_id in data.player_ids:
+            cursor.execute("""
+            INSERT OR IGNORE INTO session_players (session_id, player_id)
+            VALUES (?, ?)
+            """, (session_id, p_id))
+
     conn.commit()
     conn.close()
     return get_session(session_id)
+
+
+@router.get("/{session_id}/active-match", response_model=Dict[str, Any])
+def get_active_match_draft(session_id: int):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM sessions WHERE id = ?", (session_id,))
+    if not cursor.fetchone():
+        conn.close()
+        raise HTTPException(status_code=404, detail="Sesión no encontrada")
+    cursor.execute("SELECT * FROM active_match_drafts WHERE session_id = ?", (session_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return {"active_draft": _format_active_draft(row)}
+
+
+@router.put("/{session_id}/active-match", response_model=Dict[str, Any])
+def save_active_match_draft(session_id: int, draft: ActiveMatchDraftInput):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM sessions WHERE id = ?", (session_id,))
+    if not cursor.fetchone():
+        conn.close()
+        raise HTTPException(status_code=404, detail="Sesión no encontrada")
+
+    cursor.execute("""
+    INSERT INTO active_match_drafts (
+        session_id, editing_match_id, game_mode, match_type,
+        selected_player_ids_json, draft_state_json, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(session_id) DO UPDATE SET
+        editing_match_id = excluded.editing_match_id,
+        game_mode = excluded.game_mode,
+        match_type = excluded.match_type,
+        selected_player_ids_json = excluded.selected_player_ids_json,
+        draft_state_json = excluded.draft_state_json,
+        updated_at = CURRENT_TIMESTAMP
+    """, (
+        session_id,
+        draft.editing_match_id,
+        draft.game_mode,
+        draft.match_type,
+        json.dumps(draft.selected_player_ids),
+        json.dumps(draft.draft_state),
+    ))
+    conn.commit()
+    cursor.execute("SELECT * FROM active_match_drafts WHERE session_id = ?", (session_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return {"active_draft": _format_active_draft(row)}
+
+
+@router.delete("/{session_id}/active-match")
+def delete_active_match_draft(session_id: int):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM active_match_drafts WHERE session_id = ?", (session_id,))
+    conn.commit()
+    conn.close()
+    return {"status": "deleted"}
 
 
 @router.put("/matches/{match_id}", response_model=Dict[str, Any])
@@ -799,6 +902,7 @@ def update_match(match_id: int, match_data: MatchCreate):
 
     _persist_match_races(cursor, match_id, match_data)
     _persist_match_turns(cursor, match_id, match_data)
+    cursor.execute("DELETE FROM active_match_drafts WHERE session_id = ?", (session_id,))
 
     conn.commit()
     conn.close()
@@ -879,6 +983,7 @@ def add_match(session_id: int, match_data: MatchCreate):
 
     _persist_match_races(cursor, match_id, match_data)
     _persist_match_turns(cursor, match_id, match_data)
+    cursor.execute("DELETE FROM active_match_drafts WHERE session_id = ?", (session_id,))
 
     conn.commit()
     conn.close()

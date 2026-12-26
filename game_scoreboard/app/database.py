@@ -296,6 +296,18 @@ def init_db():
 
     CREATE INDEX IF NOT EXISTS idx_email_logs_created ON email_logs(created_at);
     CREATE INDEX IF NOT EXISTS idx_automations_active ON automations(is_active);
+
+    CREATE TABLE IF NOT EXISTS active_match_drafts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL UNIQUE,
+        editing_match_id INTEGER,
+        game_mode TEXT NOT NULL DEFAULT 'standard',
+        match_type TEXT NOT NULL DEFAULT '',
+        selected_player_ids_json TEXT NOT NULL DEFAULT '[]',
+        draft_state_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    );
     """)
     conn.commit()
 

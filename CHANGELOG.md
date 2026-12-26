@@ -2,6 +2,14 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.6] - 2026-12-25
+### ✏️ Edición de Sesiones Activas, Selección por Partida y Auto-Guardado en Vivo
+- **Editar sesión activa:** Nuevo botón **✏️ Editar Sesión** para cambiar título, notas y agregar/quitar jugadores participantes en una sesión en curso (`PUT /api/sessions/{session_id}`).
+- **Selección rápida de jugadores por sesión y partida:** Botones **Todos / Ninguno** al crear o editar sesiones y botón **Última partida** al registrar partidas, preseleccionando automáticamente a los jugadores de la última partida cuando la sesión tiene más de 4 participantes.
+- **Auto-guardado continuo de partidas y carreras activas:** Nueva tabla `active_match_drafts` y endpoints `GET/PUT/DELETE /api/sessions/{session_id}/active-match` con respaldo en `localStorage` y `keepalive` al cerrar la pestaña, además de banner para **▶️ Continuar Partida** o **🗑️ Descartar** exactamente donde se quedó.
+
+---
+
 ## [1.8.5] - 2026-12-24
 ### ⚖️ Soporte Completo de Empates en Rankings, Métricas y Correos
 - **Ranking de competencia estándar (`1, 1, 3...`):** Al guardar o actualizar partidas (carreras y tablero), los empates en puntos ahora conservan la misma `rank_position` en lugar de asignar 1º y 2º arbitrariamente.

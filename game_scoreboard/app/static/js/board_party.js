@@ -1022,6 +1022,38 @@ async function startBoardCaptureMode() {
   toggleBoardBonusStarsPanel(false);
   renderBoardBonusStarsList();
   renderBoardCaptureTurn();
+  if (typeof scheduleActiveMatchDraftSave === 'function') {
+    scheduleActiveMatchDraftSave(true);
+  }
+}
+
+function resumeBoardCaptureFromDraft(ds) {
+  if (!ds) return;
+  boardCaptureState = {
+    ...ds,
+    boardGraph: ds.boardGraph || (typeof getBoardGraph === 'function' ? getBoardGraph(ds.ruleValues?.tablero) : null),
+  };
+  boardShowAllItemsFallback = false;
+  boardShopDrawerOpen = false;
+  boardMapMoveMode = null;
+
+  showMatchModalStep('board_capture');
+
+  const boardName = boardCaptureState.ruleValues?.tablero || boardCaptureState.matchType || 'Mario Party';
+  document.getElementById('match-modal-title').innerHTML = `<span>🎲</span> Captura Turno a Turno · ${boardCaptureState.game?.name || 'Mario Party'} (En Curso)`;
+  document.getElementById('match-modal-subtitle').textContent = `${boardName} · ${(boardCaptureState.turns || []).length} turnos`;
+  document.getElementById('board-rules-summary').textContent = `${boardName} · ${boardCaptureState.matchType || ''}`;
+
+  const bonusPlayerSel = document.getElementById('board-bonus-player');
+  if (bonusPlayerSel && Array.isArray(boardCaptureState.players)) {
+    bonusPlayerSel.innerHTML = boardCaptureState.players.map(p => `<option value="${p.id}">${p.nickname || p.name}</option>`).join('');
+  }
+  toggleBoardBonusStarsPanel(false);
+  renderBoardBonusStarsList();
+  renderBoardCaptureTurn();
+  if (typeof setAutosaveStatus === 'function') {
+    setAutosaveStatus('💾 Guardado', 'saved');
+  }
 }
 
 function recomputeBoardInventories(upToTurnIdx = null, upToPlayerIdx = null) {
@@ -1195,6 +1227,9 @@ function _getActiveBoardPlayerAndEvent() {
 
 function renderBoardCaptureTurn() {
   if (!boardCaptureState) return;
+  if (typeof scheduleActiveMatchDraftSave === 'function') {
+    scheduleActiveMatchDraftSave(false);
+  }
   const idx = boardCaptureState.currentTurnIdx;
   const turn = boardCaptureState.turns[idx];
   const total = boardCaptureState.totalTurns;
@@ -2960,6 +2995,9 @@ async function finishBoardCaptureMatchNow() {
       const err = await res.json().catch(() => ({}));
       showToast(err.detail || 'Error al guardar partida turno a turno', 'error');
       return;
+    }
+    if (typeof clearLocalActiveDraft === 'function') {
+      clearLocalActiveDraft(boardCaptureState.sessionId);
     }
     const updatedSession = await res.json();
     currentRecordingSession = updatedSession;
