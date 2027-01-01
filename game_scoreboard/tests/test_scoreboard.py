@@ -551,7 +551,7 @@ def test_capture_mode_races_burndown_and_track_analytics():
     cl_res = client.get("/api/changelog")
     assert cl_res.status_code == 200
     cl_data = cl_res.json()
-    assert cl_data["version"] == "1.8.2"
+    assert cl_data["version"] == app.version
     assert "1.8.2" in cl_data["changelog"]
 
     char_icon = client.get("/static/img/mk8/characters/mario.png")
@@ -1556,3 +1556,67 @@ def test_active_match_draft_persistence_and_cleanup():
     del_res = client.delete(f"/api/sessions/{sid}/active-match")
     assert del_res.status_code == 200
     assert client.get(f"/api/sessions/{sid}/active-match").json()["active_draft"] is None
+
+
+def test_send_custom_email_with_mp4_attachment(monkeypatch):
+    """Verify POST /api/settings/email/send-custom sends MIME mixed message with binary attachment and logs it."""
+    import email_service
+
+    # Configure SMTP in test DATA_DIR
+    client.post("/api/settings/email", json={
+        "is_enabled": True,
+        "smtp_host": "smtp.gmail.com",
+        "smtp_port": 587,
+        "sender_email": "sender@example.com",
+        "sender_name": "Tsentr Scoreboard",
+        "smtp_password": "abcd efgh ijkl mnop",
+        "use_tls": True,
+    })
+
+    sent_calls = []
+
+    class DummySMTP:
+        def __init__(self, host, port, timeout=12):
+            self.host = host
+            self.port = port
+            self.timeout = timeout
+        def starttls(self):
+            pass
+        def login(self, user, pw):
+            self.user = user
+            self.pw = pw
+        def sendmail(self, sender, recipients, raw_msg):
+            sent_calls.append((sender, recipients, raw_msg, self.timeout))
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(email_service.smtplib, "SMTP", DummySMTP)
+
+    fake_mp4 = b"\x00\x00\x00\x18ftypmp42" + b"\x01\x02\x03\x04" * 64
+    res = client.post(
+        "/api/settings/email/send-custom",
+        data={
+            "recipients": "player@example.com",
+            "subject": "Tu Mario Kart Wrapped 2026-27",
+            "html_body": "<h1>Hola Piloto</h1><p>Adjunto tu video.</p>",
+            "trigger_type": "wrapped_2026",
+        },
+        files={"attachment": ("wrapped_ray.mp4", fake_mp4, "video/mp4")},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["recipients"] == ["player@example.com"]
+    assert body["attachment_count"] == 1
+
+    assert len(sent_calls) == 1
+    sender, recipients, raw_msg, timeout = sent_calls[0]
+    assert sender == "sender@example.com"
+    assert recipients == ["player@example.com"]
+    assert timeout == 90
+    assert 'filename="wrapped_ray.mp4"' in raw_msg
+    assert "Content-Type: video/mp4" in raw_msg
+
+    # Verify it was recorded in email_logs
+    logs = client.get("/api/settings/email/logs").json()
+    assert any(l["recipient"] == "player@example.com" and l["trigger_type"] == "wrapped_2026" and l["status"] == "sent" for l in logs)

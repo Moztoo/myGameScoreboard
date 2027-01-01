@@ -8,6 +8,8 @@ from typing import Dict, Any, List, Optional, Tuple
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.image import MIMEImage
+from email.mime.base import MIMEBase
+from email import encoders
 
 from database import DATA_DIR, BASE_DIR, AVATARS_DIR, get_db_connection
 
@@ -125,10 +127,13 @@ def send_mime_message(
     trigger_type: str = "custom",
     banner_file: Optional[Path] = None,
     override_config: Optional[Dict[str, Any]] = None,
-    extra_inline_images: Optional[Dict[str, Path]] = None
+    extra_inline_images: Optional[Dict[str, Path]] = None,
+    attachments: Optional[List[Tuple[str, bytes, str]]] = None,
+    attach_default_banner: bool = True,
 ):
     """
     Connect to SMTP and deliver email to recipients, recording status in email_logs.
+    Supports optional file attachments as tuples of (filename, raw_bytes, mime_type).
     """
     cfg = get_email_config()
     if override_config:
@@ -152,19 +157,20 @@ def send_mime_message(
     if not recipients:
         raise ValueError("No hay destinatarios especificados para enviar el correo.")
 
-    msg_root = MIMEMultipart("related")
-    msg_root["Subject"] = subject
-    msg_root["From"] = f"{sender_name} <{sender_email}>"
-    msg_root["To"] = ", ".join(recipients)
-
+    msg_related = MIMEMultipart("related")
     msg_alternative = MIMEMultipart("alternative")
-    msg_root.attach(msg_alternative)
+    msg_related.attach(msg_alternative)
 
     msg_alternative.attach(MIMEText(plain_body, "plain", "utf-8"))
     msg_alternative.attach(MIMEText(html_body, "html", "utf-8"))
 
-    # Attach banner if specified or available
-    img_to_attach = banner_file if (banner_file and banner_file.exists()) else (DEFAULT_BANNER_PATH if DEFAULT_BANNER_PATH.exists() else None)
+    # Attach banner if specified or available (unless explicitly disabled)
+    img_to_attach = None
+    if banner_file and banner_file.exists():
+        img_to_attach = banner_file
+    elif attach_default_banner and DEFAULT_BANNER_PATH.exists():
+        img_to_attach = DEFAULT_BANNER_PATH
+
     if img_to_attach and img_to_attach.exists():
         try:
             subtype = "png" if img_to_attach.suffix.lower() == ".png" else "jpeg"
@@ -172,7 +178,7 @@ def send_mime_message(
                 img_part = MIMEImage(img_f.read(), _subtype=subtype)
                 img_part.add_header("Content-ID", "<tournament_banner>")
                 img_part.add_header("Content-Disposition", "inline", filename=img_to_attach.name)
-                msg_root.attach(img_part)
+                msg_related.attach(img_part)
         except Exception as e:
             print(f"[EmailService] Could not attach banner: {e}")
 
@@ -186,12 +192,32 @@ def send_mime_message(
                         part = MIMEImage(f.read(), _subtype=subtype)
                         part.add_header("Content-ID", f"<{cid_key}>")
                         part.add_header("Content-Disposition", "inline", filename=path_obj.name)
-                        msg_root.attach(part)
+                        msg_related.attach(part)
                 except Exception as e:
                     print(f"[EmailService] Could not attach inline image {cid_key}: {e}")
 
+    if attachments:
+        msg_root = MIMEMultipart("mixed")
+        msg_root.attach(msg_related)
+        for att_filename, att_bytes, att_mime in attachments:
+            maintype, _, subtype = (att_mime or "application/octet-stream").partition("/")
+            if not subtype:
+                maintype, subtype = "application", "octet-stream"
+            att_part = MIMEBase(maintype, subtype)
+            att_part.set_payload(att_bytes)
+            encoders.encode_base64(att_part)
+            att_part.add_header("Content-Disposition", "attachment", filename=att_filename)
+            msg_root.attach(att_part)
+    else:
+        msg_root = msg_related
+
+    msg_root["Subject"] = subject
+    msg_root["From"] = f"{sender_name} <{sender_email}>"
+    msg_root["To"] = ", ".join(recipients)
+
+    smtp_timeout = 90 if attachments else 12
     try:
-        server = smtplib.SMTP(smtp_host, smtp_port, timeout=12)
+        server = smtplib.SMTP(smtp_host, smtp_port, timeout=smtp_timeout)
         if use_tls:
             server.starttls()
         server.login(sender_email, smtp_password)
@@ -208,6 +234,42 @@ def send_mime_message(
         for r in recipients:
             log_email(recipient=r, subject=subject, trigger_type=trigger_type, status="failed", error_message=error_msg)
         raise
+
+
+def send_custom_email(
+    recipients: List[str],
+    subject: str,
+    html_body: str,
+    plain_body: Optional[str] = None,
+    trigger_type: str = "custom",
+    attachments: Optional[List[Tuple[str, bytes, str]]] = None,
+    include_banner: bool = False,
+) -> Dict[str, Any]:
+    """Send a custom HTML email (with optional binary attachments like MP4 videos) using saved SMTP credentials."""
+    clean_recipients = [r.strip() for r in recipients if r and "@" in r]
+    if not clean_recipients:
+        raise ValueError("Ingresa al menos un correo destinatario válido.")
+    if not (subject or "").strip():
+        raise ValueError("El asunto del correo es obligatorio.")
+    if not (html_body or "").strip():
+        raise ValueError("El contenido HTML del correo es obligatorio.")
+
+    plain = (plain_body or "").strip()
+    if not plain:
+        plain = re.sub(r"<[^>]+>", " ", html_body)
+        plain = re.sub(r"\s+", " ", plain).strip()
+
+    res = send_mime_message(
+        recipients=clean_recipients,
+        subject=subject.strip(),
+        html_body=html_body,
+        plain_body=plain,
+        trigger_type=trigger_type or "custom",
+        attachments=attachments,
+        attach_default_banner=include_banner,
+    )
+    res["attachment_count"] = len(attachments or [])
+    return res
 
 
 # -----------------------------------------------------------------------------

@@ -2,6 +2,13 @@
 
 Todos los cambios importantes de este Add-on para Home Assistant se documentan en este archivo.
 
+## [1.8.7] - 2027-01-01
+### 🎬 Envío de Correos Personalizados con Adjuntos (Wrapped / MP4)
+- **Nuevo endpoint `POST /api/settings/email/send-custom`:** Permite enviar correos HTML personalizados con archivos adjuntos (por ejemplo videos Wrapped `.mp4` de hasta 24 MB) reutilizando las credenciales SMTP configuradas en el add-on.
+- **Soporte MIME `mixed` + `related`:** `send_mime_message()` ahora combina imágenes inline y adjuntos binarios descargables en el mismo correo, con timeout ampliado (90 s) para subidas de video y registro automático en `email_logs`.
+
+---
+
 ## [1.8.6] - 2026-12-25
 ### ✏️ Edición de Sesiones Activas, Selección por Partida y Auto-Guardado en Vivo
 - **Editar sesión activa:** Nuevo botón **✏️ Editar Sesión** para cambiar título, notas y agregar/quitar jugadores participantes en una sesión en curso (`PUT /api/sessions/{session_id}`).

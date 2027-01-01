@@ -1,10 +1,11 @@
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
 from email_service import (
     get_public_email_config,
     save_email_config,
     send_test_email,
+    send_custom_email,
     get_email_logs,
     clear_email_logs,
     list_email_templates,
@@ -100,6 +101,43 @@ def trigger_test_email(data: TestEmailInput):
         else:
             detail = f"Error SMTP al enviar correo de prueba: {error_msg}"
         raise HTTPException(status_code=500, detail=detail)
+
+
+@router.post("/email/send-custom")
+async def trigger_custom_email(
+    recipients: str = Form(...),
+    subject: str = Form(...),
+    html_body: str = Form(...),
+    plain_body: Optional[str] = Form(None),
+    trigger_type: str = Form("custom"),
+    include_banner: bool = Form(False),
+    attachment: Optional[UploadFile] = File(None),
+):
+    """Send a custom HTML email with an optional file attachment (e.g. Wrapped MP4) using saved SMTP credentials."""
+    try:
+        recipient_list = [r.strip() for r in recipients.split(",") if r.strip()]
+        attachments_payload = []
+        if attachment is not None and attachment.filename:
+            raw_bytes = await attachment.read()
+            max_bytes = 24 * 1024 * 1024  # 24 MB guard (Gmail attachment limit)
+            if len(raw_bytes) > max_bytes:
+                raise ValueError(f"El archivo adjunto excede el límite de 24 MB ({len(raw_bytes) / (1024 * 1024):.1f} MB).")
+            mime_type = attachment.content_type or "application/octet-stream"
+            attachments_payload.append((attachment.filename, raw_bytes, mime_type))
+
+        return send_custom_email(
+            recipients=recipient_list,
+            subject=subject,
+            html_body=html_body,
+            plain_body=plain_body,
+            trigger_type=trigger_type,
+            attachments=attachments_payload or None,
+            include_banner=include_banner,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error SMTP al enviar correo personalizado: {str(e)}")
 
 
 # -----------------------------------------------------------------------------
